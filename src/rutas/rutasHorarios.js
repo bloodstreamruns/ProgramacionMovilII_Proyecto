@@ -29,10 +29,14 @@
  *         description: Datos inválidos
  */
 router.post('/horario', [
-    body('dias').notEmpty().withMessage('El campo dias es obligatorio'),
-    body('horas').notEmpty().withMessage('El campo horas es obligatorio'),
-    body('aulas').notEmpty().withMessage('El campo aulas es obligatorio'),
-    body('asignatura').notEmpty().withMessage('El campo asignatura es obligatorio'),
+    body('dias').trim().notEmpty().withMessage('El campo dias es obligatorio')
+        .isLength({ max: 80 }).withMessage('El campo dias no puede superar 80 caracteres'),
+    body('horas').trim().notEmpty().withMessage('El campo horas es obligatorio')
+        .isLength({ max: 20 }).withMessage('El campo horas no puede superar 20 caracteres'),
+    body('aulas').trim().notEmpty().withMessage('El campo aulas es obligatorio')
+        .isLength({ max: 50 }).withMessage('El campo aulas no puede superar 50 caracteres'),
+    body('asignatura').trim().notEmpty().withMessage('El campo asignatura es obligatorio')
+        .isLength({ max: 100 }).withMessage('El campo asignatura no puede superar 100 caracteres'),
 ], controladorHorario.crearHorario);
 
 /**
@@ -92,10 +96,14 @@ router.get('/horario/:id', controladorHorario.listarHorarioPorId);
  *         description: Horario no encontrado
  */
 router.put('/horario/:id', [
-    body('dias').notEmpty().withMessage('El campo dias es obligatorio'),
-    body('horas').notEmpty().withMessage('El campo horas es obligatorio'),
-    body('aulas').notEmpty().withMessage('El campo aulas es obligatorio'),
-    body('asignatura').notEmpty().withMessage('El campo asignatura es obligatorio'),
+    body('dias').trim().notEmpty().withMessage('El campo dias es obligatorio')
+        .isLength({ max: 80 }).withMessage('El campo dias no puede superar 80 caracteres'),
+    body('horas').trim().notEmpty().withMessage('El campo horas es obligatorio')
+        .isLength({ max: 20 }).withMessage('El campo horas no puede superar 20 caracteres'),
+    body('aulas').trim().notEmpty().withMessage('El campo aulas es obligatorio')
+        .isLength({ max: 50 }).withMessage('El campo aulas no puede superar 50 caracteres'),
+    body('asignatura').trim().notEmpty().withMessage('El campo asignatura es obligatorio')
+        .isLength({ max: 100 }).withMessage('El campo asignatura no puede superar 100 caracteres'),
 ], controladorHorario.actualizarHorario);
 
 /**

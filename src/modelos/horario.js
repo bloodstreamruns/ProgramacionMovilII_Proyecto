@@ -8,19 +8,19 @@ const horario = db.define('Horario', {
     autoIncrement: true,
   },
   dias: {
-    type: DataTypes.STRING(10),
+    type: DataTypes.STRING(80),
     allowNull: false,
   },
   horas: {
-    type: DataTypes.STRING(10),
-    allowNull: false,
-  },
-  aulas: {
     type: DataTypes.STRING(20),
     allowNull: false,
   },
+  aulas: {
+    type: DataTypes.STRING(50),
+    allowNull: false,
+  },
   asignatura: {
-    type: DataTypes.STRING(10),
+    type: DataTypes.STRING(100),
     allowNull: false,
   },
 }, {

@@ -32,8 +32,8 @@ const validacionesCuerpo = [
 
   body('estado')
     .optional()
-    .isIn(['pendiente', 'en curso', 'aprobada', 'reprobada'])
-    .withMessage('El estado debe ser pendiente, en curso, aprobada o reprobada'),
+    .isIn(['pendiente', 'encurso', 'aprobada', 'reprobada'])
+    .withMessage('El estado debe ser pendiente, encurso, aprobada o reprobada'),
 ];
 
 /**

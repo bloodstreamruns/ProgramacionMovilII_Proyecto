@@ -2,9 +2,47 @@ const { Router } = require('express');
 const { body, query } = require('express-validator');
 const { rateLimit } = require('express-rate-limit');
 const controladorAutenticacion = require('../controladores/controladorAutenticacion');
+const Estudiante = require('../modelos/estudiante');
 const { autenticar } = require('../configuracion/passport');
 
 const router = Router();
+router.get('/carreras-registro', controladorAutenticacion.listarCarrerasRegistro);
+
+router.post(
+  '/registro',
+  body('nombre')
+    .trim()
+    .isLength({ min: 2, max: 100 })
+    .withMessage('El nombre debe tener entre 2 y 100 caracteres'),
+  body('correoElectronico')
+    .trim()
+    .isEmail()
+    .withMessage('El correo electrónico no es válido')
+    .normalizeEmail(),
+  body('contrasena')
+    .isLength({ min: 8, max: 100 })
+    .withMessage('La contraseña debe tener entre 8 y 100 caracteres'),
+  body('identidad')
+    .isLength({ min: 13, max: 13 })
+    .isNumeric()
+    .withMessage('La identidad debe tener exactamente 13 dígitos'),
+  body('cuenta')
+    .trim()
+    .isLength({ min: 1, max: 20 })
+    .withMessage('La cuenta debe tener entre 1 y 20 caracteres')
+    .custom(async (value) => {
+      if (await Estudiante.findOne({ where: { cuenta: value } })) {
+        throw new Error('La cuenta ya está registrada');
+      }
+      return true;
+    }),
+  body('primerNombre').trim().isLength({ min: 2, max: 50 }),
+  body('segundoNombre').optional({ nullable: true, checkFalsy: true }).trim().isLength({ min: 2, max: 50 }),
+  body('primerApellido').trim().isLength({ min: 2, max: 50 }),
+  body('segundoApellido').optional({ nullable: true, checkFalsy: true }).trim().isLength({ min: 2, max: 50 }),
+  body('carreraId').isInt({ min: 1 }).withMessage('Selecciona una carrera válida'),
+  controladorAutenticacion.registrarUsuario
+);
 const limitarSolicitudesPin = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 3,

@@ -5,97 +5,9 @@ const { Op } = require('sequelize');
 const db = require('../configuracion/db');
 const Usuario = require('../modelos/usuario');
 const Sesion = require('../modelos/sesion');
-const Estudiante = require('../modelos/estudiante');
-const Carrera = require('../modelos/carreras');
 const { getToken } = require('../configuracion/passport');
 const { hashToken, obtenerTokenDeRequest } = require('../utilerias/autenticacion');
 const { enviarCorreo } = require('../configuracion/correo');
-
-const listarCarrerasRegistro = async (req, res) => {
-  try {
-    const carreras = await Carrera.findAll({
-      where: { estado: true },
-      attributes: ['id', 'codigo', 'nombre', 'grado'],
-      order: [['nombre', 'ASC']],
-    });
-    return res.json(carreras);
-  } catch (error) {
-    console.error('Error al listar carreras para registro:', error);
-    return res.status(500).json({ error: 'No se pudieron cargar las carreras' });
-  }
-};
-
-const registrarUsuario = async (req, res) => {
-  const errors = validationResult(req);
-  if (!errors.isEmpty()) {
-    return res.status(400).json({ errors: errors.array() });
-  }
-
-  const {
-    nombre, correoElectronico, contrasena, identidad, cuenta, primerNombre,
-    segundoNombre = null, primerApellido, segundoApellido = null, carreraId,
-  } = req.body;
-
-  try {
-    const existente = await Usuario.findOne({
-      where: {
-        [Op.or]: [
-          { nombre: nombre.trim() },
-          { correoElectronico: correoElectronico.trim().toLowerCase() },
-        ],
-      },
-    });
-
-    if (existente) {
-      return res.status(409).json({
-        error: 'El nombre de usuario o el correo electrónico ya están registrados.',
-      });
-    }
-
-    const carrera = await Carrera.findByPk(carreraId);
-    if (!carrera || !carrera.estado) {
-      return res.status(400).json({ error: 'La carrera seleccionada no está disponible.' });
-    }
-
-    const resultado = await db.transaction(async (transaction) => {
-      const usuario = await Usuario.create({
-        nombre: nombre.trim(),
-        correoElectronico: correoElectronico.trim().toLowerCase(),
-        contrasena,
-        rol: 'estudiante',
-        estado: true,
-      }, { transaction });
-
-      const estudiante = await Estudiante.create({
-        identidad,
-        cuenta,
-        primerNombre: primerNombre.trim(),
-        segundoNombre: segundoNombre?.trim() || null,
-        primerApellido: primerApellido.trim(),
-        segundoApellido: segundoApellido?.trim() || null,
-        correoElectronico: correoElectronico.trim().toLowerCase(),
-        carreraId: carrera.id,
-        usuarioId: usuario.id,
-      }, { transaction });
-
-      return { usuario, estudiante };
-    });
-
-    return res.status(201).json({
-      mensaje: 'Cuenta y perfil de estudiante creados correctamente',
-      usuario: resultado.usuario.toJSON(),
-      estudiante: resultado.estudiante,
-    });
-  } catch (error) {
-    console.error('Error al registrar usuario:', error);
-    if (error.name === 'SequelizeUniqueConstraintError') {
-      return res.status(409).json({
-        error: 'El nombre, correo, identidad o cuenta ya están registrados.',
-      });
-    }
-    return res.status(500).json({ error: 'No se pudo crear la cuenta' });
-  }
-};
 
 // Iniciar sesión con correo/nombre y contraseña
 const iniciarSesion = async (req, res) => {
@@ -155,6 +67,23 @@ const iniciarSesion = async (req, res) => {
       });
     }
 
+    let estudiante = null;
+    if (usuarioEncontrado.rol === 'estudiante') {
+      estudiante = await Estudiante.findOne({
+        where: { usuarioId: usuarioEncontrado.id },
+        include: [{
+          model: Carrera,
+          as: 'carrera',
+          attributes: ['id', 'codigo', 'nombre', 'grado'],
+        }],
+      });
+      if (!estudiante) {
+        return res.status(403).json({
+          error: 'La cuenta no tiene un perfil estudiantil vinculado.',
+        });
+      }
+    }
+
     usuarioEncontrado.pinAutenticacion = null;
 
     // Reiniciar intentos fallidos al tener éxito
@@ -201,10 +130,6 @@ const iniciarSesion = async (req, res) => {
       mensaje: 'Inicio de sesión exitoso',
       token,
       usuario: payload,
-      estudiante: await Estudiante.findOne({
-        where: { usuarioId: usuarioEncontrado.id },
-        include: [{ model: Carrera, as: 'carrera', attributes: ['id', 'codigo', 'nombre'] }],
-      }),
     });
   } catch (error) {
     console.error('Error al iniciar sesión:', error);
@@ -263,10 +188,6 @@ const generarTokenPrueba = async (req, res) => {
 // Obtener perfil del usuario actualmente autenticado
 const obtenerPerfil = async (req, res) => {
   try {
-    const estudiante = await Estudiante.findOne({
-      where: { usuarioId: req.user.id },
-      include: [{ model: Carrera, as: 'carrera', attributes: ['id', 'codigo', 'nombre'] }],
-    });
     res.json({
       mensaje: 'Usuario autenticado correctamente con Passport',
       usuario: req.user,
@@ -387,8 +308,6 @@ const actualizarContrasena = async (req, res) => {
 };
 
 module.exports = {
-  listarCarrerasRegistro,
-  registrarUsuario,
   iniciarSesion,
   cerrarSesion,
   generarTokenPrueba,

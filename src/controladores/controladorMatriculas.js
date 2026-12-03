@@ -1,9 +1,22 @@
-const {validationResult} = require('express');
+const { validationResult } = require('express-validator');
 const Matricula = require('../modelos/matricula');
 
+const alcance = (req, where = {}) => (
+  req.user.rol === 'administrador' ? where : { ...where, estudiante_id: req.estudiante.id }
+);
+const validar = (req, res) => {
+  const errores = validationResult(req);
+  if (!errores.isEmpty()) {
+    res.status(400).json({ errores: errores.array() });
+    return false;
+  }
+  return true;
+};
+
 const obtenerMatriculas = async (req, res) => {
+  if (!validar(req, res)) return;
   try {
-    const matriculas = await Matricula.findAll();
+    const matriculas = await Matricula.findAll({ where: alcance(req) });
     return res.status(200).json(matriculas);
   } catch (error) {
     return res.status(500).json({
@@ -14,9 +27,10 @@ const obtenerMatriculas = async (req, res) => {
 };
 
 const obtenerMatriculaPorId = async (req, res) => {
+  if (!validar(req, res)) return;
   try {
     const { id } = req.query;
-    const matricula = await Matricula.findByPk(id);
+    const matricula = await Matricula.findOne({ where: alcance(req, { id }) });
 
     if (!matricula) {
       return res.status(404).json({
@@ -34,11 +48,15 @@ const obtenerMatriculaPorId = async (req, res) => {
 };
 
 const crearMatricula = async (req, res) => {
+  if (!validar(req, res)) return;
   try {
     const { estudiante_id, asignatura_id, periodo, estado } = req.body;
+    const estudianteId = req.user.rol === 'estudiante'
+      ? req.estudiante.id
+      : estudiante_id;
 
     if (
-      estudiante_id == null ||
+      estudianteId == null ||
       asignatura_id == null ||
       !periodo
     ) {
@@ -48,7 +66,7 @@ const crearMatricula = async (req, res) => {
     }
 
     const nuevamatricula = await Matricula.create({
-      estudiante_id,
+      estudiante_id: estudianteId,
       asignatura_id,
       periodo,
       ...(estado !== undefined && { estado }),
@@ -67,11 +85,12 @@ const crearMatricula = async (req, res) => {
 };
 
 const actualizarMatricula = async (req, res) => {
+  if (!validar(req, res)) return;
   try {
     const { id } = req.query;
     const { estudiante_id, asignatura_id, periodo, estado } = req.body;
 
-    const matricula = await matrícula.findByPk(id);
+    const matricula = await Matricula.findOne({ where: alcance(req, { id }) });
 
     if (!matricula) {
       return res.status(404).json({
@@ -99,9 +118,10 @@ const actualizarMatricula = async (req, res) => {
 };
 
 const eliminarMatricula = async (req, res) => {
+  if (!validar(req, res)) return;
   try {
     const { id } = req.query;
-    const matricula = await Matricula.findByPk(id);
+    const matricula = await Matricula.findOne({ where: alcance(req, { id }) });
 
     if (!matricula) {
       return res.status(404).json({

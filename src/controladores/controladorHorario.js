@@ -1,12 +1,15 @@
 const { validationResult } = require('express-validator');
 const Horario = require('../modelos/horario');
 
-
+const alcance = (req, where = {}) => (
+    req.user.rol === 'administrador' ? where : { ...where, estudianteId: req.estudiante.id }
+);
+const camposEditables = ['dias', 'horas', 'aulas', 'asignatura'];
 
 const listarHorarioPorId = async (req, res) => {
     const { id } = req.params;
     try {
-        const horario = await Horario.findByPk(id);
+        const horario = await Horario.findOne({ where: alcance(req, { id }) });
         if (!horario) {
             return res.status(404).json({ mensaje: 'Horario no encontrado' });
         }
@@ -24,9 +27,11 @@ const crearHorario = async (req, res) => {
         return res.status(400).json({ errores: errores.array() });
     }
     try {
-        const nuevoHorario = new Horario(req.body);
-        const horarioGuardado = await nuevoHorario.save();
-        res.status(201).json(horarioGuardado);
+        const datos = Object.fromEntries(camposEditables
+            .filter((campo) => req.body[campo] !== undefined)
+            .map((campo) => [campo, req.body[campo]]));
+        const nuevoHorario = await Horario.create({ ...datos, estudianteId: req.estudiante.id });
+        res.status(201).json(nuevoHorario);
     }
     catch (error) {
         console.error('Error al crear el horario:', error);
@@ -38,7 +43,10 @@ const crearHorario = async (req, res) => {
 };
 const obtenerHorarios = async (req, res) => {
     try {
-        const horarios = await Horario.findAll();
+        const horarios = await Horario.findAll({
+            where: alcance(req),
+            order: [['id', 'DESC']],
+        });
         res.status(200).json(horarios);
     } catch (error) {
         console.error('Error al obtener los horarios:', error);
@@ -53,11 +61,14 @@ const actualizarHorario = async (req, res) => {
         return res.status(400).json({ errores: errores.array() });
     }
     try {
-        const horario = await Horario.findByPk(id);
+        const horario = await Horario.findOne({ where: alcance(req, { id }) });
         if (!horario) {
             return res.status(404).json({ mensaje: 'Horario no encontrado' });
         }
-        await horario.update(req.body);
+        const datos = Object.fromEntries(camposEditables
+            .filter((campo) => req.body[campo] !== undefined)
+            .map((campo) => [campo, req.body[campo]]));
+        await horario.update(datos);
         res.status(200).json(horario);
     }
     catch (error) {
@@ -69,7 +80,7 @@ const actualizarHorario = async (req, res) => {
 const eliminarHorario = async (req, res) => {
     const { id } = req.params;
     try {
-        const horario = await Horario.findByPk(id);
+        const horario = await Horario.findOne({ where: alcance(req, { id }) });
         if (!horario) {
             return res.status(404).json({ mensaje: 'Horario no encontrado' });
         }

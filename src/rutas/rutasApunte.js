@@ -2,6 +2,7 @@ const { Router } = require('express');
 const controladorApuntes = require('../controladores/controladorApuntes');
 const Asignatura = require('../modelos/asignatura');
 const { body, query } = require('express-validator');
+const { exigirEstudiante } = require('../utilerias/estudianteAutenticado');
 //hola/*hola//hola
 const router = Router();
 
@@ -105,6 +106,7 @@ router.get('/buscarid',
  */
 router.post('/guardar',
   ...validacionesCuerpo,
+  exigirEstudiante,
   controladorApuntes.crearApunte
 );
 
@@ -178,6 +180,10 @@ router.delete('/eliminar',
  *           format: date
  *         asignaturaId:
  *           type: integer
+ *         estudianteId:
+ *           type: integer
+ *           readOnly: true
+ *           description: Se asigna a partir del JWT; apuntes históricos pueden ser null
  *     Apunte:
  *       type: object
  *       properties:
@@ -191,6 +197,8 @@ router.delete('/eliminar',
  *           type: string
  *           format: date
  *         asignaturaId:
+ *           type: integer
+ *         estudianteId:
  *           type: integer
  */
 module.exports = router;

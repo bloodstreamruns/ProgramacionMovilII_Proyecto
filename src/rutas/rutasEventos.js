@@ -1,9 +1,9 @@
 const { Router } = require('express');
 const controladorEventos = require('../controladores/controladorEventos');
 const Evento = require('../modelos/evento');
-const Estudiante = require('../modelos/estudiante');
 const Asignatura = require('../modelos/asignatura');
 const { body, query } = require('express-validator');
+const { exigirEstudiante } = require('../utilerias/estudianteAutenticado');
 const router = Router();
 
 const validacionesBase = [
@@ -46,6 +46,7 @@ const validacionesBase = [
  *         name: estudianteId
  *         schema:
  *           type: integer
+ *         description: Filtro administrativo; se ignora para estudiantes autenticados
  *       - in: query
  *         name: tipo
  *         schema:
@@ -140,15 +141,7 @@ router.get('/buscarid',
 router.post('/guardar',
   ...validacionesBase,
   body('estado').optional().isIn(Evento.ESTADOS).withMessage(`El estado debe ser uno de: ${Evento.ESTADOS.join(', ')}`),
-  body('estudianteId').notEmpty().withMessage('El ID del estudiante es obligatorio')
-    .isInt().withMessage('El ID del estudiante debe ser un número entero')
-    .custom(async (value) => {
-      const estudiante = await Estudiante.findByPk(value);
-      if (!estudiante) {
-        throw new Error('El estudiante con el ID proporcionado no existe');
-      }
-      return true;
-    }),
+  exigirEstudiante,
   controladorEventos.crearEvento
 );
 
@@ -225,7 +218,6 @@ router.delete('/eliminar',
  *         - titulo
  *         - tipo
  *         - fechaInicio
- *         - estudianteId
  *       properties:
  *         titulo:
  *           type: string
@@ -246,9 +238,6 @@ router.delete('/eliminar',
  *         estado:
  *           type: string
  *           enum: [Pendiente, Completado, Cancelado]
- *         estudianteId:
- *           type: integer
- *           description: Solo se envía al crear; no es modificable
  *         asignaturaId:
  *           type: integer
  *           description: Asignatura asociada (opcional)

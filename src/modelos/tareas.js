@@ -1,5 +1,6 @@
 const db = require('../configuracion/db');
 const { DataTypes } = require('sequelize');
+const Estudiante = require('./estudiante');
 
 const Tareas = db.define('Tareas', {
   id: {
@@ -24,9 +25,17 @@ const Tareas = db.define('Tareas', {
     allowNull: false,
     defaultValue: 'Pendiente',
   },
+  estudianteId: {
+    type: DataTypes.INTEGER,
+    allowNull: true,
+    references: { model: Estudiante, key: 'id' },
+  },
 }, {
   tableName: 'tareas',
-  timestamps: false, // Desactivar las columnas createdAt y updatedAt
+  timestamps: false,
 });
+
+Tareas.belongsTo(Estudiante, { foreignKey: 'estudianteId', as: 'estudiante', onDelete: 'CASCADE' });
+Estudiante.hasMany(Tareas, { foreignKey: 'estudianteId', as: 'tareas', onDelete: 'CASCADE' });
 
 module.exports = Tareas;

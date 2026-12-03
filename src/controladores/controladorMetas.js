@@ -9,6 +9,9 @@ const incluir = [
 ];
 
 const hoy = () => moment().format('YYYY-MM-DD');
+const alcance = (req, where = {}) => (
+  req.user.rol === 'administrador' ? where : { ...where, estudianteId: req.estudiante.id }
+);
 
 const listarMetas = async (req, res) => {
   const errors = validationResult(req);
@@ -17,8 +20,8 @@ const listarMetas = async (req, res) => {
   }
 
   const { estudianteId, asignaturaId, estado, vencidas } = req.query;
-  const where = {};
-  if (estudianteId) where.estudianteId = estudianteId;
+  const where = req.user.rol === 'administrador' && estudianteId ? { estudianteId } : {};
+  if (req.user.rol !== 'administrador') where.estudianteId = req.estudiante.id;
   if (asignaturaId) where.asignaturaId = asignaturaId;
   if (estado) where.estado = estado;
   if (vencidas === 'true') {
@@ -28,7 +31,7 @@ const listarMetas = async (req, res) => {
 
   try {
     const metas = await Meta.findAll({
-      where,
+      where: alcance(req, where),
       include: incluir,
       order: [['fechaLimite', 'ASC']],
     });
@@ -47,7 +50,7 @@ const obtenerMetaPorId = async (req, res) => {
 
   const { id } = req.query;
   try {
-    const meta = await Meta.findByPk(id, { include: incluir });
+    const meta = await Meta.findOne({ where: alcance(req, { id }), include: incluir });
     if (!meta) {
       return res.status(404).json({ error: 'Meta no encontrada' });
     }
@@ -66,7 +69,7 @@ const crearMeta = async (req, res) => {
 
   const {
     titulo, descripcion = null, fechaInicio = hoy(), fechaLimite,
-    unidad = 'unidades', estudianteId, asignaturaId = null,
+    unidad = 'unidades', asignaturaId = null,
   } = req.body;
   const valorObjetivo = Number(req.body.valorObjetivo);
   const valorActual = Number(req.body.valorActual ?? 0);
@@ -88,7 +91,7 @@ const crearMeta = async (req, res) => {
       valorActual,
       unidad,
       estado: Meta.calcularEstado(valorActual, valorObjetivo),
-      estudianteId,
+      estudianteId: req.estudiante.id,
       asignaturaId,
     });
     const creada = await Meta.findByPk(nueva.id, { include: incluir });
@@ -112,7 +115,7 @@ const actualizarMeta = async (req, res) => {
   const valorObjetivo = Number(req.body.valorObjetivo);
 
   try {
-    const meta = await Meta.findByPk(id);
+    const meta = await Meta.findOne({ where: alcance(req, { id }) });
     if (!meta) {
       return res.status(404).json({ error: 'Meta no encontrada' });
     }
@@ -130,7 +133,7 @@ const actualizarMeta = async (req, res) => {
       asignaturaId,
       estado: Meta.calcularEstado(meta.valorActual, valorObjetivo, meta.estado),
     });
-    const actualizada = await Meta.findByPk(id, { include: incluir });
+    const actualizada = await Meta.findOne({ where: alcance(req, { id }), include: incluir });
     res.json(actualizada);
   } catch (error) {
     console.error('Error al actualizar la meta:', error);
@@ -148,7 +151,7 @@ const registrarProgreso = async (req, res) => {
   const valorActual = Number(req.body.valorActual);
 
   try {
-    const meta = await Meta.findByPk(id);
+    const meta = await Meta.findOne({ where: alcance(req, { id }) });
     if (!meta) {
       return res.status(404).json({ error: 'Meta no encontrada' });
     }
@@ -180,7 +183,7 @@ const cancelarMeta = async (req, res) => {
   const { cancelada } = req.body;
 
   try {
-    const meta = await Meta.findByPk(id);
+    const meta = await Meta.findOne({ where: alcance(req, { id }) });
     if (!meta) {
       return res.status(404).json({ error: 'Meta no encontrada' });
     }
@@ -204,7 +207,7 @@ const eliminarMeta = async (req, res) => {
 
   const { id } = req.query;
   try {
-    const meta = await Meta.findByPk(id);
+    const meta = await Meta.findOne({ where: alcance(req, { id }) });
     if (!meta) {
       return res.status(404).json({ error: 'Meta no encontrada' });
     }

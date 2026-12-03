@@ -1,4 +1,6 @@
 const { validationResult } = require('express-validator');
+const { Op } = require('sequelize');
+const db = require('../configuracion/db');
 const Asignatura = require('../modelos/asignatura');
 const Carrera = require('../modelos/carreras');
 
@@ -65,6 +67,50 @@ const crearAsignatura = async (req, res) => {
   }
 };
 
+const crearAsignaturas = async (req, res) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    return res.status(400).json({ errors: errors.array() });
+  }
+
+  const asignaturasEntrada = req.body.asignaturas.map((asignatura) => ({
+    codigo: asignatura.codigo,
+    nombre: asignatura.nombre,
+    unidadesValorativas: asignatura.unidadesValorativas,
+    descripcion: asignatura.descripcion ?? null,
+    estado: asignatura.estado ?? true,
+    carreraId: asignatura.carreraId ?? req.body.carreraId,
+  }));
+
+  try {
+    const creadas = await db.transaction(async (transaction) => {
+      const registros = [];
+      for (const datos of asignaturasEntrada) {
+        registros.push(await Asignatura.create(datos, { transaction }));
+      }
+
+      const porId = await Asignatura.findAll({
+        where: { id: { [Op.in]: registros.map((asignatura) => asignatura.id) } },
+        include: incluir,
+        transaction,
+      });
+      const indice = new Map(porId.map((asignatura) => [asignatura.id, asignatura]));
+      return registros.map((asignatura) => indice.get(asignatura.id));
+    });
+
+    return res.status(201).json({
+      mensaje: `${creadas.length} asignaturas creadas correctamente`,
+      asignaturas: creadas,
+    });
+  } catch (error) {
+    console.error('Error al crear el lote de asignaturas:', error);
+    if (error.name === 'SequelizeUniqueConstraintError') {
+      return res.status(409).json({ error: 'Uno o más códigos de asignatura ya están registrados' });
+    }
+    return res.status(500).json({ error: 'Error al crear las asignaturas' });
+  }
+};
+
 const actualizarAsignatura = async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
@@ -117,6 +163,7 @@ module.exports = {
   listarAsignaturas,
   obtenerAsignaturaPorId,
   crearAsignatura,
+  crearAsignaturas,
   actualizarAsignatura,
   eliminarAsignatura,
 };

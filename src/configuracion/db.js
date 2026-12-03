@@ -8,19 +8,13 @@ const db = new sequelize(NOMBRE_DB, USUARIO_DB, CONTRASENA_DB, {
   logging: true, // Desactivar el registro de consultas SQL
 });
 
-db.authenticate()
+db.ready = db.authenticate()
   .then(() => {
     console.log('Conexión a la base de datos establecida correctamente.');
-    db.sync({ alter: true }) // Sincroniza los modelos con la base de datos
-      .then(() => {
-        console.log('Modelos sincronizados con la base de datos.');
-      })
-      .catch((error) => {
-        console.error('Error al sincronizar los modelos con la base de datos:', error);
-      });
+    return db.sync();
   })
-  .catch((error) => {
-    console.error('Error al conectar a la base de datos:', error);
+  .then(() => {
+    console.log('Modelos disponibles en la base de datos.');
   });
 
 module.exports = db;

@@ -4,13 +4,14 @@ const controlador = require('../controladores/controladorEvaluaciones');
 const Evaluacion = require('../modelos/evaluacion');
 const Asignatura = require('../modelos/asignatura');
 const Periodo = require('../modelos/periodo');
+const { exigirEstudiante } = require('../utilerias/estudianteAutenticado');
 const router = Router();
 
 /**
  * @swagger
  * tags:
  *   name: Evaluaciones
- *   description: Organización de exámenes, pruebas y otras evaluaciones
+ *   description: Evaluaciones personales de estudiantes y evaluaciones compartidas de administración
  */
 
 const validaciones = [
@@ -29,6 +30,11 @@ const validaciones = [
     if (!await Periodo.findByPk(id)) throw new Error('El período no existe');
   })
 ];
+
+const permitirRegistro = (req, res, next) => {
+  if (req.user.rol === 'administrador') return next();
+  return exigirEstudiante(req, res, next);
+};
 
 /**
  * @swagger
@@ -86,7 +92,8 @@ router.get('/:id', param('id').isInt(), controlador.obtener);
  * @swagger
  * /api/evaluaciones:
  *   post:
- *     summary: Crear una evaluación
+ *     summary: Crear una evaluación personal o compartida
+ *     description: El estudiante crea evaluaciones propias para asignaturas y períodos en los que está matriculado. El administrador crea evaluaciones compartidas.
  *     tags: [Evaluaciones]
  *     requestBody:
  *       required: true
@@ -99,14 +106,16 @@ router.get('/:id', param('id').isInt(), controlador.obtener);
  *         description: Evaluación creada
  *       400:
  *         description: Datos inválidos
+ *       403:
+ *         description: Se requiere matrícula para crear una evaluación personal
  */
-router.post('/', ...validaciones, controlador.guardar);
+router.post('/', ...validaciones, permitirRegistro, controlador.guardar);
 
 /**
  * @swagger
  * /api/evaluaciones/{id}:
  *   put:
- *     summary: Actualizar una evaluación
+ *     summary: Actualizar una evaluación propia o compartida
  *     tags: [Evaluaciones]
  *     parameters:
  *       - in: path
@@ -132,7 +141,7 @@ router.put('/:id', param('id').isInt(), ...validaciones, controlador.actualizar)
  * @swagger
  * /api/evaluaciones/{id}:
  *   delete:
- *     summary: Eliminar una evaluación
+ *     summary: Eliminar una evaluación propia o compartida
  *     tags: [Evaluaciones]
  *     parameters:
  *       - in: path
@@ -184,5 +193,9 @@ router.delete('/:id', param('id').isInt(), controlador.eliminar);
  *           type: integer
  *         periodoId:
  *           type: integer
+ *         estudianteId:
+ *           type: integer
+ *           readOnly: true
+ *           description: Lo asigna la sesión estudiantil; null para evaluaciones compartidas
  */
 module.exports = router;

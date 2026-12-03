@@ -1,12 +1,19 @@
 const { validationResult } = require('express-validator');
 const db = require('../configuracion/db');
-const asignatura = require('../modelos/asignatura');
 const Tareas = require('../modelos/tareas');
+
+const alcance = (req, where = {}) => (
+    req.user.rol === 'administrador' ? where : { ...where, estudianteId: req.estudiante.id }
+);
+const camposEditables = ['fechaEntrega', 'prioridad', 'descripcion', 'estado'];
 
 const listarTareasPorId = async (req, res) => {
     const { id } = req.params;
     try {
-        const tarea = await Tareas.findByPk(id);
+        const tarea = await db.transaction((transaction) => Tareas.findOne({
+            where: alcance(req, { id }),
+            transaction,
+        }));
         if (!tarea) {
             return res.status(404).json({ mensaje: 'Tarea no encontrada' });
         }   
@@ -20,7 +27,11 @@ const listarTareasPorId = async (req, res) => {
 
 const obtenerTareas = async (req, res) => {
     try {
-        const tareas = await Tareas.findAll();
+        const tareas = await db.transaction((transaction) => Tareas.findAll({
+            where: alcance(req),
+            order: [['fechaEntrega', 'ASC']],
+            transaction,
+        }));
         res.status(200).json(tareas);
     } catch (error) {
         console.error('Error al obtener las tareas:', error);
@@ -34,8 +45,13 @@ const crearTarea = async (req, res) => {
         return res.status(400).json({ errores: errores.array() });
     }
     try {
-        const nuevaTarea = new Tareas(req.body);
-        const tareaGuardada = await nuevaTarea.save();
+        const datos = Object.fromEntries(camposEditables
+            .filter((campo) => req.body[campo] !== undefined)
+            .map((campo) => [campo, req.body[campo]]));
+        const tareaGuardada = await db.transaction((transaction) => Tareas.create(
+            { ...datos, estudianteId: req.estudiante.id },
+            { transaction }
+        ));
         res.status(201).json(tareaGuardada);
     }
     catch (error) {
@@ -54,11 +70,23 @@ const actualizarTarea = async (req, res) => {
         return res.status(400).json({ errores: errores.array() });
     }
     try {
-        const tarea = await Tareas.findByPk(id);
+        const tarea = await db.transaction(async (transaction) => {
+            const tareaEncontrada = await Tareas.findOne({
+                where: alcance(req, { id }),
+                transaction,
+                lock: transaction.LOCK.UPDATE,
+            });
+            if (!tareaEncontrada) return null;
+
+            const datos = Object.fromEntries(camposEditables
+                .filter((campo) => req.body[campo] !== undefined)
+                .map((campo) => [campo, req.body[campo]]));
+            await tareaEncontrada.update(datos, { transaction });
+            return tareaEncontrada;
+        });
         if (!tarea) {
             return res.status(404).json({ mensaje: 'Tarea no encontrada' });
         }
-        await tarea.update(req.body);
         res.status(200).json(tarea);
     }
     catch (error) {
@@ -70,11 +98,19 @@ const actualizarTarea = async (req, res) => {
 const eliminarTarea = async (req, res) => {
     const { id } = req.params;
     try {
-        const tarea = await Tareas.findByPk(id);
-        if (!tarea) {
+        const eliminada = await db.transaction(async (transaction) => {
+            const tarea = await Tareas.findOne({
+                where: alcance(req, { id }),
+                transaction,
+                lock: transaction.LOCK.UPDATE,
+            });
+            if (!tarea) return false;
+            await tarea.destroy({ transaction });
+            return true;
+        });
+        if (!eliminada) {
             return res.status(404).json({ mensaje: 'Tarea no encontrada' });
         }
-        await tarea.destroy();
         res.status(200).json({ mensaje: 'Tarea eliminada correctamente' });
     }
     catch (error) {

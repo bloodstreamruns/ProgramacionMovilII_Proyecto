@@ -57,6 +57,71 @@ const limitarIniciosSesion = rateLimit({
   legacyHeaders: false,
   message: { error: 'Se alcanzó el límite de intentos de inicio de sesión. Intente más tarde.' },
 });
+const limitarRegistros = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Se alcanzó el límite de registros. Intente más tarde.' },
+});
+
+/**
+ * @swagger
+ * /api/autenticacion/registro:
+ *   post:
+ *     summary: Registrar una cuenta y su perfil de estudiante
+ *     description: >
+ *       Envía los datos de carreraNueva junto con la cuenta de estudiante.
+ *       La carrera y el perfil se guardan en una transacción.
+ *     tags: [Autenticación]
+ *     security: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/RegistroEstudianteEntrada'
+ *     responses:
+ *       201:
+ *         description: Cuenta y perfil creados correctamente
+ *       400:
+ *         description: Datos inválidos o carrera no disponible
+ *       409:
+ *         description: Datos duplicados o carrera creada por otro registro
+ *       429:
+ *         description: Demasiados registros desde esta dirección
+ */
+router.post(
+  '/registro',
+  body('correoElectronico').isEmail().isLength({ max: 100 })
+    .withMessage('El correo debe ser válido y tener un máximo de 100 caracteres'),
+  body('contrasena').isString().isLength({ min: 8, max: 128 })
+    .withMessage('La contraseña debe tener entre 8 y 128 caracteres'),
+  body('identidad').isString().matches(/^\d{13}$/)
+    .withMessage('La identidad debe contener exactamente 13 dígitos'),
+  body('cuenta').isString().trim().notEmpty().isLength({ max: 20 })
+    .withMessage('La cuenta es obligatoria y debe tener un máximo de 20 caracteres'),
+  body('primerNombre').isString().trim().notEmpty().isLength({ max: 50 })
+    .withMessage('El primer nombre es obligatorio y debe tener un máximo de 50 caracteres'),
+  body('segundoNombre').optional({ nullable: true }).isString().isLength({ max: 50 })
+    .withMessage('El segundo nombre debe tener un máximo de 50 caracteres'),
+  body('primerApellido').isString().trim().notEmpty().isLength({ max: 50 })
+    .withMessage('El primer apellido es obligatorio y debe tener un máximo de 50 caracteres'),
+  body('segundoApellido').optional({ nullable: true }).isString().isLength({ max: 50 })
+    .withMessage('El segundo apellido debe tener un máximo de 50 caracteres'),
+  body('carreraNueva').isObject()
+    .withMessage('Los datos de la nueva carrera deben ser un objeto'),
+  body('carreraNueva.codigo').isString().trim().isLength({ min: 1, max: 10 })
+    .withMessage('El código de la carrera debe tener entre 1 y 10 caracteres'),
+  body('carreraNueva.nombre').isString().trim().isLength({ min: 2, max: 100 })
+    .withMessage('El nombre de la carrera debe tener entre 2 y 100 caracteres'),
+  body('carreraNueva.descripcion').optional({ nullable: true }).isString()
+    .withMessage('La descripción de la carrera debe ser texto'),
+  body('carreraNueva.grado').isIn(['Licenciatura', 'Maestría', 'Doctorado'])
+    .withMessage('El grado debe ser Licenciatura, Maestría o Doctorado'),
+  limitarRegistros,
+  controladorAutenticacion.registrar,
+);
 
 /**
  * @swagger
@@ -163,7 +228,7 @@ router.post(
  *         content:
  *           application/json:
  *             schema:
- *               $ref: '#/components/schemas/Usuario'
+ *               $ref: '#/components/schemas/PerfilRespuesta'
  *       401:
  *         description: Token inválido o sesión no activa
  */
@@ -201,6 +266,75 @@ router.post('/cerrarsesion',
  * @swagger
  * components:
  *   schemas:
+ *     CarreraRegistro:
+ *       type: object
+ *       properties:
+ *         id:
+ *           type: integer
+ *         codigo:
+ *           type: string
+ *         nombre:
+ *           type: string
+ *         grado:
+ *           type: string
+ *           enum: [Licenciatura, Maestría, Doctorado]
+ *     RegistroEstudianteEntrada:
+ *       type: object
+ *       required:
+ *         - correoElectronico
+ *         - contrasena
+ *         - identidad
+ *         - cuenta
+ *         - primerNombre
+ *         - primerApellido
+ *         - carreraNueva
+ *       properties:
+ *         correoElectronico:
+ *           type: string
+ *           format: email
+ *         contrasena:
+ *           type: string
+ *           format: password
+ *           minLength: 8
+ *           maxLength: 128
+ *         identidad:
+ *           type: string
+ *           pattern: '^\d{13}$'
+ *         cuenta:
+ *           type: string
+ *           maxLength: 20
+ *         primerNombre:
+ *           type: string
+ *           maxLength: 50
+ *         segundoNombre:
+ *           type: string
+ *           nullable: true
+ *           maxLength: 50
+ *         primerApellido:
+ *           type: string
+ *           maxLength: 50
+ *         segundoApellido:
+ *           type: string
+ *           nullable: true
+ *           maxLength: 50
+ *         carreraNueva:
+ *           type: object
+ *           required: [codigo, nombre, grado]
+ *           properties:
+ *             codigo:
+ *               type: string
+ *               minLength: 1
+ *               maxLength: 10
+ *             nombre:
+ *               type: string
+ *               minLength: 2
+ *               maxLength: 100
+ *             descripcion:
+ *               type: string
+ *               nullable: true
+ *             grado:
+ *               type: string
+ *               enum: [Licenciatura, Maestría, Doctorado]
  *     CredencialesEntrada:
  *       type: object
  *       required:
@@ -249,5 +383,48 @@ router.post('/cerrarsesion',
  *             rol:
  *               type: string
  *               enum: [administrador, estudiante]
+ *         estudiante:
+ *           allOf:
+ *             - $ref: '#/components/schemas/EstudiantePerfil'
+ *           nullable: true
+ *     PerfilRespuesta:
+ *       type: object
+ *       properties:
+ *         mensaje:
+ *           type: string
+ *         usuario:
+ *           type: object
+ *         estudiante:
+ *           allOf:
+ *             - $ref: '#/components/schemas/EstudiantePerfil'
+ *           nullable: true
+ *     EstudiantePerfil:
+ *       type: object
+ *       properties:
+ *         id:
+ *           type: integer
+ *         identidad:
+ *           type: string
+ *         cuenta:
+ *           type: string
+ *         primerNombre:
+ *           type: string
+ *         segundoNombre:
+ *           type: string
+ *           nullable: true
+ *         primerApellido:
+ *           type: string
+ *         segundoApellido:
+ *           type: string
+ *           nullable: true
+ *         correoElectronico:
+ *           type: string
+ *           format: email
+ *         carreraId:
+ *           type: integer
+ *         usuarioId:
+ *           type: integer
+ *         carrera:
+ *           $ref: '#/components/schemas/CarreraRegistro'
  */
 module.exports = router;

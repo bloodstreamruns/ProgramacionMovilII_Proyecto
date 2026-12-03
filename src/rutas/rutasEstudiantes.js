@@ -1,5 +1,7 @@
 const { Router } = require('express');
 const { body, query } = require('express-validator');
+const { autorizar } = require('../configuracion/passport');
+const { exigirEstudiante } = require('../utilerias/estudianteAutenticado');
 const { Op } = require('sequelize');
 const controladorEstudiantes = require('../controladores/controladorEstudiantes');
 const Estudiante = require('../modelos/estudiante');
@@ -43,6 +45,102 @@ const validarUsuarioDisponible = async (value, { req }) => {
 
 const validarId = query('id').notEmpty().withMessage('El ID del estudiante es obligatorio')
   .isInt().withMessage('El ID del estudiante debe ser un número entero');
+
+const validacionesPerfil = [
+  body('primerNombre').isString().withMessage('El primer nombre debe ser texto')
+    .bail().trim().isLength({ min: 2, max: 50 })
+    .withMessage('El primer nombre debe tener entre 2 y 50 caracteres'),
+  body('segundoNombre').optional({ nullable: true })
+    .isString().withMessage('El segundo nombre debe ser texto')
+    .bail().trim().isLength({ min: 2, max: 50 })
+    .withMessage('El segundo nombre debe tener entre 2 y 50 caracteres'),
+  body('primerApellido').isString().withMessage('El primer apellido debe ser texto')
+    .bail().trim().isLength({ min: 2, max: 50 })
+    .withMessage('El primer apellido debe tener entre 2 y 50 caracteres'),
+  body('segundoApellido').optional({ nullable: true })
+    .isString().withMessage('El segundo apellido debe ser texto')
+    .bail().trim().isLength({ min: 2, max: 50 })
+    .withMessage('El segundo apellido debe tener entre 2 y 50 caracteres'),
+];
+
+router.get('/perfil', exigirEstudiante, controladorEstudiantes.obtenerMiPerfil);
+router.put('/perfil', exigirEstudiante, validacionesPerfil, controladorEstudiantes.actualizarMiPerfil);
+router.put('/perfil/imagen',
+  exigirEstudiante,
+  controladorEstudiantes.validarImagenEstudiante,
+  controladorEstudiantes.actualizarMiImagenEstudiante
+);
+
+/**
+ * @swagger
+ * /api/estudiantes/perfil:
+ *   get:
+ *     summary: Obtener el perfil estudiantil vinculado al usuario autenticado
+ *     tags: [Estudiantes]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Perfil del estudiante autenticado
+ *       403:
+ *         description: La cuenta no tiene un perfil estudiantil vinculado
+ *   put:
+ *     summary: Actualizar los nombres y apellidos del perfil autenticado
+ *     tags: [Estudiantes]
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [primerNombre, primerApellido]
+ *             properties:
+ *               primerNombre:
+ *                 type: string
+ *               segundoNombre:
+ *                 type: string
+ *                 nullable: true
+ *               primerApellido:
+ *                 type: string
+ *               segundoApellido:
+ *                 type: string
+ *                 nullable: true
+ *     responses:
+ *       200:
+ *         description: Perfil actualizado
+ *       400:
+ *         description: Datos inválidos
+ *       409:
+ *         description: El nombre completo ya está en uso
+ */
+
+/**
+ * @swagger
+ * /api/estudiantes/perfil/imagen:
+ *   put:
+ *     summary: Actualizar la foto del perfil autenticado
+ *     tags: [Estudiantes]
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             required: [imagen]
+ *             properties:
+ *               imagen:
+ *                 type: string
+ *                 format: binary
+ *     responses:
+ *       200:
+ *         description: Imagen actualizada; la URL se devuelve en imagenUrl
+ *       400:
+ *         description: Imagen ausente, inválida o mayor de 5 MB
+ */
 
 const validacionesCuerpo = [
   body('identidad').notEmpty().withMessage('La identidad del estudiante es obligatoria')
@@ -105,6 +203,7 @@ const validacionesCuerpo = [
  *                 $ref: '#/components/schemas/Estudiante'
  */
 router.get('/',
+  autorizar('administrador'),
   query('carreraId').optional().isInt().withMessage('El ID de la carrera debe ser un número entero'),
   query('estado').optional().isBoolean().withMessage('El estado debe ser un valor booleano'),
   controladorEstudiantes.listarEstudiantes
@@ -132,7 +231,7 @@ router.get('/',
  *       404:
  *         description: Estudiante no encontrado
  */
-router.get('/buscarid', validarId, controladorEstudiantes.obtenerEstudiantePorId);
+router.get('/buscarid', autorizar('administrador'), validarId, controladorEstudiantes.obtenerEstudiantePorId);
 
 /**
  * @swagger
@@ -157,6 +256,7 @@ router.get('/buscarid', validarId, controladorEstudiantes.obtenerEstudiantePorId
  *         description: Estudiante no encontrado
  */
 router.get('/buscaridentidad',
+  autorizar('administrador'),
   query('identidad').notEmpty().withMessage('La identidad del estudiante es obligatoria')
     .isLength({ min: 13, max: 13 }).withMessage('La identidad del estudiante debe tener 13 caracteres'),
   controladorEstudiantes.obtenerEstudiantePorIdentidad
@@ -185,6 +285,7 @@ router.get('/buscaridentidad',
  *         description: Error en la solicitud (validación fallida)
  */
 router.post('/guardar',
+  autorizar('administrador'),
   ...validacionesCuerpo,
   body('estado').optional().isBoolean().withMessage('El estado del estudiante debe ser un valor booleano'),
   controladorEstudiantes.crearEstudiante
@@ -221,6 +322,7 @@ router.post('/guardar',
  *         description: Estudiante no encontrado
  */
 router.put('/actualizar',
+  autorizar('administrador'),
   validarId,
   ...validacionesCuerpo,
   body('estado').notEmpty().withMessage('El estado del estudiante es obligatorio')
@@ -246,7 +348,7 @@ router.put('/actualizar',
  *       404:
  *         description: Estudiante no encontrado
  */
-router.delete('/eliminar', validarId, controladorEstudiantes.eliminarEstudiante);
+router.delete('/eliminar', autorizar('administrador'), validarId, controladorEstudiantes.eliminarEstudiante);
 
 /**
  * @swagger
@@ -282,6 +384,7 @@ router.delete('/eliminar', validarId, controladorEstudiantes.eliminarEstudiante)
  *         description: Estudiante no encontrado
  */
 router.put('/imagen',
+  autorizar('administrador'),
   validarId,
   controladorEstudiantes.validarImagenEstudiante,
   controladorEstudiantes.actualizarImagenEstudiante

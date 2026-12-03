@@ -26,6 +26,52 @@ const validacionesCuerpo = [
     .custom(validarCarreraExistente),
 ];
 
+const validarCodigosLote = async (asignaturas, { req }) => {
+  if (!Array.isArray(asignaturas)) return true;
+  if (asignaturas.some((asignatura) => !asignatura || typeof asignatura !== 'object' || Array.isArray(asignatura))) {
+    throw new Error('Cada elemento del lote debe ser un objeto de asignatura');
+  }
+
+  const codigos = asignaturas
+    .map((asignatura) => asignatura && asignatura.codigo)
+    .filter((codigo) => typeof codigo === 'string' && codigo.length > 0);
+  const normalizados = codigos.map((codigo) => codigo.trim().toLowerCase());
+  if (new Set(normalizados).size !== normalizados.length) {
+    throw new Error('El lote contiene códigos de asignatura repetidos');
+  }
+
+  const existentes = await Asignatura.findAll({
+    where: { codigo: { [Op.in]: codigos } },
+    attributes: ['codigo'],
+  });
+  if (existentes.length) {
+    throw new Error(`El código ${existentes[0].codigo} ya está en uso`);
+  }
+  if (!req.body.carreraId && asignaturas.some((asignatura) => !asignatura.carreraId)) {
+    throw new Error('Cada asignatura debe indicar una carrera o usar la carrera común');
+  }
+  return true;
+};
+
+const validacionesLote = [
+  body('asignaturas').isArray({ min: 1 }).withMessage('Debe enviar al menos una asignatura')
+    .bail().custom(validarCodigosLote),
+  body('carreraId').optional().isInt({ min: 1 })
+    .withMessage('El ID de la carrera común debe ser un entero positivo')
+    .bail().custom(validarCarreraExistente),
+  body('asignaturas.*.codigo').notEmpty().withMessage('El código de cada asignatura es obligatorio')
+    .isLength({ min: 1, max: 15 }).withMessage('El código debe tener entre 1 y 15 caracteres'),
+  body('asignaturas.*.nombre').notEmpty().withMessage('El nombre de cada asignatura es obligatorio')
+    .isLength({ min: 3, max: 100 }).withMessage('El nombre debe tener entre 3 y 100 caracteres'),
+  body('asignaturas.*.unidadesValorativas').notEmpty()
+    .isInt({ min: 1, max: 10 }).withMessage('Las unidades valorativas deben ser un entero entre 1 y 10'),
+  body('asignaturas.*.descripcion').optional({ nullable: true }).isString(),
+  body('asignaturas.*.estado').optional().isBoolean(),
+  body('asignaturas.*.carreraId').optional().isInt({ min: 1 })
+    .withMessage('El ID de carrera de cada asignatura debe ser un entero positivo')
+    .bail().custom(validarCarreraExistente),
+];
+
 /**
  * @swagger
  * /api/asignaturas:
@@ -127,6 +173,31 @@ router.post('/guardar',
 
 /**
  * @swagger
+ * /api/asignaturas/guardar-varias:
+ *   post:
+ *     summary: Crear varias asignaturas en una única transacción
+ *     tags: [Asignaturas]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/AsignaturasLoteEntrada'
+ *     responses:
+ *       201:
+ *         description: Todas las asignaturas fueron creadas
+ *       400:
+ *         description: Lote inválido; no se crea ningún registro
+ *       409:
+ *         description: Algún código ya está registrado
+ */
+router.post('/guardar-varias',
+  ...validacionesLote,
+  controladorAsignaturas.crearAsignaturas
+);
+
+/**
+ * @swagger
  * /api/asignaturas/actualizar:
  *   put:
  *     summary: Actualizar una asignatura existente
@@ -209,6 +280,33 @@ router.delete('/eliminar',
  * @swagger
  * components:
  *   schemas:
+ *     AsignaturasLoteEntrada:
+ *       type: object
+ *       required: [asignaturas]
+ *       properties:
+ *         carreraId:
+ *           type: integer
+ *           description: Carrera común; cada elemento puede sobrescribirla
+ *         asignaturas:
+ *           type: array
+ *           minItems: 1
+ *           items:
+ *             type: object
+ *             required: [codigo, nombre, unidadesValorativas]
+ *             properties:
+ *               codigo:
+ *                 type: string
+ *               nombre:
+ *                 type: string
+ *               unidadesValorativas:
+ *                 type: integer
+ *               descripcion:
+ *                 type: string
+ *                 nullable: true
+ *               estado:
+ *                 type: boolean
+ *               carreraId:
+ *                 type: integer
  *     AsignaturaEntrada:
  *       type: object
  *       required:

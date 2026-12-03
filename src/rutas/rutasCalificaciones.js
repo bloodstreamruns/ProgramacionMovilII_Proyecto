@@ -1,8 +1,10 @@
 const { Router } = require('express');
 const { body, param, query } = require('express-validator');
 const controlador = require('../controladores/controladorCalificaciones');
+const Calificacion = require('../modelos/calificacion');
 const Asignatura = require('../modelos/asignatura');
 const Periodo = require('../modelos/periodo');
+const { exigirEstudiante } = require('../utilerias/estudianteAutenticado');
 const router = Router();
 
 /**
@@ -14,7 +16,7 @@ const router = Router();
 
 const validaciones = [
   body('nombre').trim().notEmpty().withMessage('El nombre es obligatorio').isLength({ max: 120 }),
-  body('tipo').isIn(['Tarea', 'Examen', 'Prueba', 'Proyecto', 'Practica', 'Exposicion', 'Participacion', 'Otro']),
+  body('tipo').isIn(Calificacion.TIPOS),
   body('nota').isFloat({ min: 0 }).withMessage('La nota debe ser un número igual o mayor a cero'),
   body('notaMaxima').optional().isFloat({ min: 0.01 }),
   body('fecha').optional({ nullable: true }).isISO8601(),
@@ -91,7 +93,7 @@ router.get('/:id', param('id').isInt(), controlador.obtener);
  *       400:
  *         description: Datos inválidos o nota superior a la nota máxima
  */
-router.post('/', ...validaciones, controlador.guardar);
+router.post('/', ...validaciones, exigirEstudiante, controlador.guardar);
 
 /**
  * @swagger

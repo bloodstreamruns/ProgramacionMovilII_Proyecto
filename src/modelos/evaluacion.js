@@ -2,6 +2,7 @@ const db = require('../configuracion/db');
 const { DataTypes } = require('sequelize');
 const Asignatura = require('./asignatura');
 const Periodo = require('./periodo');
+const Estudiante = require('./estudiante');
 
 const TIPOS = ['Examen', 'Prueba', 'Tarea', 'Exposicion', 'Proyecto', 'Practica', 'Otro'];
 const ESTADOS = ['Pendiente', 'Realizada', 'Cancelada'];
@@ -23,6 +24,10 @@ const Evaluacion = db.define('Evaluacion', {
   periodoId: {
     type: DataTypes.INTEGER, allowNull: false,
     references: { model: Periodo, key: 'id' }
+  },
+  estudianteId: {
+    type: DataTypes.INTEGER, allowNull: true,
+    references: { model: Estudiante, key: 'id' }
   }
 }, {
   tableName: 'evaluaciones',
@@ -35,5 +40,7 @@ Evaluacion.belongsTo(Asignatura, { foreignKey: 'asignaturaId', as: 'asignatura' 
 Asignatura.hasMany(Evaluacion, { foreignKey: 'asignaturaId', as: 'evaluaciones' });
 Evaluacion.belongsTo(Periodo, { foreignKey: 'periodoId', as: 'periodo' });
 Periodo.hasMany(Evaluacion, { foreignKey: 'periodoId', as: 'evaluaciones' });
+Evaluacion.belongsTo(Estudiante, { foreignKey: 'estudianteId', as: 'estudiante', onDelete: 'CASCADE' });
+Estudiante.hasMany(Evaluacion, { foreignKey: 'estudianteId', as: 'evaluaciones', onDelete: 'CASCADE' });
 
 module.exports = Evaluacion;

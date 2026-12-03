@@ -1,6 +1,8 @@
 const { validationResult } = require('express-validator');
 const path = require('path');
 const fs = require('fs');
+const { Op } = require('sequelize');
+const db = require('../configuracion/db');
 const Estudiante = require('../modelos/estudiante');
 const Carrera = require('../modelos/carreras');
 const Usuario = require('../modelos/usuario');
@@ -67,6 +69,81 @@ const obtenerEstudiantePorId = async (req, res) => {
   } catch (error) {
     console.error('Error al obtener el estudiante por ID:', error);
     res.status(500).json({ error: 'Error al obtener el estudiante por ID' });
+  }
+};
+
+const obtenerMiPerfil = async (req, res) => {
+  try {
+    const estudiante = await Estudiante.findByPk(req.estudiante.id, { include: incluir });
+    res.json(estudiante);
+  } catch (error) {
+    console.error('Error al obtener el perfil estudiantil:', error);
+    res.status(500).json({ error: 'Error al obtener el perfil estudiantil' });
+  }
+};
+
+const actualizarMiPerfil = async (req, res) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    return res.status(400).json({ errors: errors.array() });
+  }
+
+  const segundoNombre = req.body.segundoNombre?.trim() || null;
+  const segundoApellido = req.body.segundoApellido?.trim() || null;
+  const nombre = [
+    req.body.primerNombre.trim(),
+    segundoNombre,
+    req.body.primerApellido.trim(),
+    segundoApellido,
+  ].filter(Boolean).join(' ');
+
+  if (nombre.length > 100) {
+    return res.status(400).json({ error: 'El nombre completo no puede superar 100 caracteres' });
+  }
+
+  try {
+    const estudianteActualizado = await db.transaction(async (transaction) => {
+      const usuario = await Usuario.findByPk(req.user.id, { transaction });
+      if (!usuario) {
+        const error = new Error('No se encontró el usuario autenticado');
+        error.status = 404;
+        throw error;
+      }
+
+      const nombreEnUso = await Usuario.findOne({
+        where: {
+          nombre,
+          id: { [Op.ne]: usuario.id },
+        },
+        transaction,
+      });
+      if (nombreEnUso) {
+        const error = new Error('El nombre completo ya está asociado a otra cuenta');
+        error.status = 409;
+        throw error;
+      }
+
+      await req.estudiante.update({
+        primerNombre: req.body.primerNombre.trim(),
+        segundoNombre,
+        primerApellido: req.body.primerApellido.trim(),
+        segundoApellido,
+      }, { transaction });
+      await usuario.update({ nombre }, { transaction });
+
+      return Estudiante.findByPk(req.estudiante.id, { include: incluir, transaction });
+    });
+
+    return res.json(estudianteActualizado);
+  } catch (error) {
+    if (error.status) {
+      return res.status(error.status).json({ error: error.message });
+    }
+    if (error.name === 'SequelizeUniqueConstraintError') {
+      return res.status(409).json({ error: 'El nombre completo ya está asociado a otra cuenta' });
+    }
+    console.error('Error al actualizar el perfil estudiantil:', error);
+    return res.status(500).json({ error: 'No se pudo actualizar el perfil estudiantil' });
   }
 };
 
@@ -213,13 +290,35 @@ const actualizarImagenEstudiante = async (req, res) => {
   }
 };
 
+const actualizarMiImagenEstudiante = async (req, res) => {
+  const imagenNueva = req.file ? req.file.filename : null;
+  if (!imagenNueva) {
+    return res.status(400).json({ error: 'Debe enviar una imagen en el campo "imagen"' });
+  }
+
+  try {
+    const estudiante = req.estudiante;
+    const imagenAnterior = estudiante.imagen;
+    await estudiante.update({ imagen: imagenNueva });
+    borrarImagen(imagenAnterior);
+    res.json({ message: 'Imagen del perfil actualizada correctamente', estudiante });
+  } catch (error) {
+    borrarImagen(imagenNueva);
+    console.error('Error al actualizar la imagen del perfil:', error);
+    res.status(500).json({ error: 'Error al actualizar la imagen del perfil' });
+  }
+};
+
 module.exports = {
   listarEstudiantes,
   obtenerEstudiantePorId,
+  obtenerMiPerfil,
+  actualizarMiPerfil,
   obtenerEstudiantePorIdentidad,
   crearEstudiante,
   actualizarEstudiante,
   eliminarEstudiante,
   validarImagenEstudiante,
   actualizarImagenEstudiante,
+  actualizarMiImagenEstudiante,
 };

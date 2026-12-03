@@ -1,7 +1,21 @@
  const {Router} = require('express');
  const controladorTareas = require('../controladores/controladorTareas');
  const { body } = require('express-validator');
+ const { exigirEstudiante } = require('../utilerias/estudianteAutenticado');
     const router = Router();
+
+ const validacionesTarea = [
+     body('fechaEntrega').notEmpty().withMessage('El campo fechaEntrega es obligatorio')
+         .isISO8601().withMessage('El campo fechaEntrega debe ser una fecha válida'),
+     body('prioridad').notEmpty().withMessage('El campo prioridad es obligatorio')
+         .isIn(['Alta', 'Media', 'Baja']).withMessage('La prioridad debe ser Alta, Media o Baja'),
+     body('descripcion').isString().withMessage('El campo descripcion debe ser texto')
+         .bail().trim().notEmpty().withMessage('El campo descripcion es obligatorio')
+         .isLength({ max: 255 }).withMessage('La descripción no debe superar 255 caracteres'),
+     body('estado').optional()
+         .isIn(['Pendiente', 'En progreso', 'Completada'])
+         .withMessage('El estado debe ser Pendiente, En progreso o Completada'),
+ ];
 
 /**
  * @swagger
@@ -28,16 +42,7 @@
  *       400:
  *         description: Datos inválidos
  */
-router.post('/tareas', [
-    body('fechaEntrega').notEmpty().withMessage('El campo fechaEntrega es obligatorio')
-        .isISO8601().withMessage('El campo fechaEntrega debe ser una fecha válida'),
-    body('prioridad').notEmpty().withMessage('El campo prioridad es obligatorio'),
-    body('descripcion').notEmpty().withMessage('El campo descripcion es obligatorio')
-        .isString().withMessage('El campo descripcion debe ser texto'),
-    body('estado').optional()
-        .isString().withMessage('El campo estado debe ser texto')
-        .isLength({ min: 1, max: 20 }).withMessage('El campo estado debe tener entre 1 y 20 caracteres'),
-], controladorTareas.crearTarea);
+router.post('/tareas', validacionesTarea, exigirEstudiante, controladorTareas.crearTarea);
 
 /**
  * @swagger
@@ -95,16 +100,7 @@ router.get('/tareas/:id', controladorTareas.listarTareasPorId);
  *       404:
  *         description: Tarea no encontrada
  */
-router.put('/tareas/:id', [
-    body('fechaEntrega').notEmpty().withMessage('El campo fechaEntrega es obligatorio')
-        .isISO8601().withMessage('El campo fechaEntrega debe ser una fecha válida'),
-    body('prioridad').notEmpty().withMessage('El campo prioridad es obligatorio'),
-    body('descripcion').notEmpty().withMessage('El campo descripcion es obligatorio')
-        .isString().withMessage('El campo descripcion debe ser texto'),
-    body('estado').optional()
-        .isString().withMessage('El campo estado debe ser texto')
-        .isLength({ min: 1, max: 20 }).withMessage('El campo estado debe tener entre 1 y 20 caracteres'),
-], controladorTareas.actualizarTarea);
+router.put('/tareas/:id', validacionesTarea, controladorTareas.actualizarTarea);
 
 /**
  * @swagger
@@ -145,5 +141,9 @@ router.delete('/tareas/:id', controladorTareas.eliminarTarea);
  *           type: string
  *           description: Estado de la tarea. Si se omite al crear, se asigna Pendiente.
  *           example: Pendiente
+ *         estudianteId:
+ *           type: integer
+ *           readOnly: true
+ *           description: Lo asigna el JWT; los registros históricos pueden ser null
  */
 module.exports = router;

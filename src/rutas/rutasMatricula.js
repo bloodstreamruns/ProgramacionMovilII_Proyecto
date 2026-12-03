@@ -1,17 +1,17 @@
 const { Router } = require('express');
 const controladorMatriculas = require('../controladores/controladorMatriculas');
-const Matricula = require('../modelos/matricula');
 const { body, query } = require('express-validator');
+const { autorizar } = require('../configuracion/passport');
+const Matricula = require('../modelos/matricula');
+const Estudiante = require('../modelos/estudiante');
+const Asignatura = require('../modelos/asignatura');
+const Periodo = require('../modelos/periodo');
 const router = Router();
 
-// Validar que la matrícula exista
-const validarMatriculaExistente = async (value) => {
-  const matricula = await Matricula.findByPk(value);
-
-  if (!matricula) {
-    throw new Error('La matrícula con el ID proporcionado no existe');
+const validarExistencia = (Modelo, entidad) => async (value) => {
+  if (!await Modelo.findByPk(value)) {
+    throw new Error(`El ${entidad} indicado no existe`);
   }
-
   return true;
 };
 
@@ -19,28 +19,30 @@ const validarMatriculaExistente = async (value) => {
 const validacionesCuerpo = [
   body('estudiante_id')
     .notEmpty().withMessage('El ID del estudiante es obligatorio')
-    .isInt({ min: 1 }).withMessage('El ID del estudiante debe ser un número entero válido'),
+    .isInt({ min: 1 }).withMessage('El ID del estudiante debe ser un número entero válido')
+    .bail().custom(validarExistencia(Estudiante, 'estudiante')),
 
   body('asignatura_id')
     .notEmpty().withMessage('El ID de la asignatura es obligatorio')
-    .isInt({ min: 1 }).withMessage('El ID de la asignatura debe ser un número entero válido'),
+    .isInt({ min: 1 }).withMessage('El ID de la asignatura debe ser un número entero válido')
+    .bail().custom(validarExistencia(Asignatura, 'asignatura')),
 
   body('periodo')
     .notEmpty().withMessage('El periodo es obligatorio')
-    .isLength({ min: 1, max: 30 })
-    .withMessage('El periodo debe tener entre 1 y 30 caracteres'),
+    .isInt({ min: 1 }).withMessage('El periodo debe ser el ID entero de un período académico')
+    .bail().custom(validarExistencia(Periodo, 'período')),
 
   body('estado')
     .optional()
-    .isIn(['pendiente', 'encurso', 'aprobada', 'reprobada'])
-    .withMessage('El estado debe ser pendiente, encurso, aprobada o reprobada'),
+    .isIn(['pendiente', 'en curso', 'aprobada', 'reprobada'])
+    .withMessage('El estado debe ser pendiente, en curso, aprobada o reprobada'),
 ];
 
 /**
  * @swagger
  * /api/matriculas:
  *   get:
- *     summary: Obtener todas las matrículas
+ *     summary: Obtener las matrículas propias o todas (administrador)
  *     tags: [Matrículas]
  *     responses:
  *       200:
@@ -80,7 +82,8 @@ router.get('/buscarid',
  * @swagger
  * /api/matriculas/guardar:
  *   post:
- *     summary: Registrar una nueva matrícula
+ *     summary: Registrar matrícula propia o de otro estudiante (administrador)
+ *     description: El estudiante solo puede crear matrículas propias en asignaturas activas de su carrera y con estado pendiente o encurso. El administrador puede registrar matrículas de cualquier estudiante y estado.
  *     tags: [Matrículas]
  *     requestBody:
  *       required: true
@@ -96,6 +99,7 @@ router.get('/buscarid',
  */
 router.post('/guardar',
   ...validacionesCuerpo,
+  autorizarCrearMatricula,
   controladorMatriculas.crearMatricula
 );
 
@@ -103,7 +107,7 @@ router.post('/guardar',
  * @swagger
  * /api/matriculas/actualizar:
  *   put:
- *     summary: Actualizar una matrícula existente
+ *     summary: Actualizar una matrícula completa (solo administrador; enviar todos los campos principales)
  *     tags: [Matrículas]
  *     parameters:
  *       - in: query
@@ -125,6 +129,7 @@ router.post('/guardar',
  *         description: Matrícula no encontrada
  */
 router.put('/actualizar',
+  autorizar('administrador'),
   query('id')
     .notEmpty().withMessage('El ID de la matrícula es obligatorio')
     .isInt({ min: 1 }).withMessage('El ID debe ser un número entero válido'),
@@ -136,7 +141,7 @@ router.put('/actualizar',
  * @swagger
  * /api/matriculas/eliminar:
  *   delete:
- *     summary: Eliminar una matrícula existente
+ *     summary: Eliminar una matrícula (solo administrador)
  *     tags: [Matrículas]
  *     parameters:
  *       - in: query
@@ -152,6 +157,7 @@ router.put('/actualizar',
  *         description: Matrícula no encontrada
  */
 router.delete('/eliminar',
+  autorizar('administrador'),
   query('id')
     .notEmpty().withMessage('El ID de la matrícula es obligatorio')
     .isInt({ min: 1 }).withMessage('El ID debe ser un número entero válido'),
@@ -171,18 +177,18 @@ router.delete('/eliminar',
  *       properties:
  *         estudiante_id:
  *           type: integer
- *           description: ID del estudiante
+ *           description: ID propio para estudiantes; el administrador puede elegir cualquier estudiante
  *         asignatura_id:
  *           type: integer
  *           description: ID de la asignatura
  *         periodo:
- *           type: string
- *           description: Periodo académico
+ *           type: integer
+ *           description: ID del período académico
  *         estado:
  *           type: string
  *           enum:
  *             - pendiente
- *             - en curso
+ *             - encurso
  *             - aprobada
  *             - reprobada
  *           description: Estado de la matrícula
@@ -197,7 +203,7 @@ router.delete('/eliminar',
  *         asignatura_id:
  *           type: integer
  *         periodo:
- *           type: string
+ *           type: integer
  *         estado:
  *           type: string
  */

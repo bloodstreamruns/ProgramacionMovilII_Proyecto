@@ -16,7 +16,7 @@ const crearAdministrador = async () => {
     throw new Error('Defina ADMIN_NOMBRE, ADMIN_CORREO y ADMIN_CONTRASENA en el archivo .env');
   }
 
-  await db.authenticate();
+  await db.ready;
 
   const existente = await Usuario.findOne({ where: { rol: 'administrador' } });
   if (existente) {

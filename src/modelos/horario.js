@@ -1,5 +1,6 @@
 const db = require('../configuracion/db');
 const { DataTypes } = require('sequelize');
+const Estudiante = require('./estudiante');
 
 const horario = db.define('Horario', {
   id: {
@@ -16,16 +17,24 @@ const horario = db.define('Horario', {
     allowNull: false,
   },
   aulas: {
-    type: DataTypes.STRING(50),
+    type: DataTypes.STRING(20),
     allowNull: false,
   },
   asignatura: {
-    type: DataTypes.STRING(100),
+    type: DataTypes.STRING(10),
     allowNull: false,
+  },
+  estudianteId: {
+    type: DataTypes.INTEGER,
+    allowNull: true,
+    references: { model: Estudiante, key: 'id' },
   },
 }, {
   tableName: 'horarios',
-  timestamps: false, // Desactivar las columnas createdAt y updatedAt
+  timestamps: false,
 });
+
+horario.belongsTo(Estudiante, { foreignKey: 'estudianteId', as: 'estudiante', onDelete: 'CASCADE' });
+Estudiante.hasMany(horario, { foreignKey: 'estudianteId', as: 'horarios', onDelete: 'CASCADE' });
 
 module.exports = horario;

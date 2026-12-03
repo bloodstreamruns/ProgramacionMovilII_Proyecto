@@ -1,9 +1,9 @@
 const { Router } = require('express');
 const controladorMetas = require('../controladores/controladorMetas');
 const Meta = require('../modelos/meta');
-const Estudiante = require('../modelos/estudiante');
 const Asignatura = require('../modelos/asignatura');
 const { body, query } = require('express-validator');
+const { exigirEstudiante } = require('../utilerias/estudianteAutenticado');
 const router = Router();
 
 const FORMATO_FECHA = { format: 'YYYY-MM-DD', strictMode: true };
@@ -47,6 +47,7 @@ const validacionesBase = [
  *         name: estudianteId
  *         schema:
  *           type: integer
+ *         description: Filtro administrativo; se ignora para estudiantes autenticados
  *       - in: query
  *         name: asignaturaId
  *         schema:
@@ -130,15 +131,7 @@ router.post('/guardar',
   body('fechaInicio').optional().isDate(FORMATO_FECHA).withMessage('La fecha de inicio debe tener formato YYYY-MM-DD'),
   body('unidad').optional().isLength({ min: 1, max: 50 }).withMessage('La unidad debe tener entre 1 y 50 caracteres'),
   body('valorActual').optional().isInt({ min: 0 }).withMessage('El progreso inicial debe ser un entero mayor o igual a 0'),
-  body('estudianteId').notEmpty().withMessage('El ID del estudiante es obligatorio')
-    .isInt().withMessage('El ID del estudiante debe ser un número entero')
-    .custom(async (value) => {
-      const estudiante = await Estudiante.findByPk(value);
-      if (!estudiante) {
-        throw new Error('El estudiante con el ID proporcionado no existe');
-      }
-      return true;
-    }),
+  exigirEstudiante,
   controladorMetas.crearMeta
 );
 
@@ -298,7 +291,6 @@ router.delete('/eliminar', validarId, controladorMetas.eliminarMeta);
  *         - titulo
  *         - fechaLimite
  *         - valorObjetivo
- *         - estudianteId
  *       properties:
  *         titulo:
  *           type: string
@@ -320,9 +312,6 @@ router.delete('/eliminar', validarId, controladorMetas.eliminarMeta);
  *         valorActual:
  *           type: integer
  *           description: Progreso inicial; solo se acepta al crear
- *         estudianteId:
- *           type: integer
- *           description: Solo se envía al crear; no es modificable
  *         asignaturaId:
  *           type: integer
  *           description: Asignatura asociada (opcional)

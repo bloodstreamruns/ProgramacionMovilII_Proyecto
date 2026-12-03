@@ -14,6 +14,10 @@ const incluir = [
   { model: Asignatura, as: 'asignatura', attributes: ['id', 'codigo', 'nombre'] },
 ];
 
+const alcance = (req, where = {}) => (
+  req.user.rol === 'administrador' ? where : { ...where, estudianteId: req.estudiante.id }
+);
+
 const listarEventos = async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
@@ -21,8 +25,8 @@ const listarEventos = async (req, res) => {
   }
 
   const { estudianteId, tipo, estado, desde, hasta } = req.query;
-  const where = {};
-  if (estudianteId) where.estudianteId = estudianteId;
+  const where = req.user.rol === 'administrador' && estudianteId ? { estudianteId } : {};
+  if (req.user.rol !== 'administrador') where.estudianteId = req.estudiante.id;
   if (tipo) where.tipo = tipo;
   if (estado) where.estado = estado;
   if (desde || hasta) {
@@ -33,7 +37,7 @@ const listarEventos = async (req, res) => {
 
   try {
     const eventos = await Evento.findAll({
-      where,
+      where: alcance(req, where),
       include: incluir,
       order: [['fechaInicio', 'ASC']],
     });
@@ -52,7 +56,7 @@ const obtenerEventoPorId = async (req, res) => {
 
   const { id } = req.query;
   try {
-    const evento = await Evento.findByPk(id, { include: incluir });
+    const evento = await Evento.findOne({ where: alcance(req, { id }), include: incluir });
     if (!evento) {
       return res.status(404).json({ error: 'Evento no encontrado' });
     }
@@ -71,12 +75,13 @@ const crearEvento = async (req, res) => {
 
   const {
     titulo, descripcion = null, tipo, fechaInicio, fechaFin = null,
-    lugar = null, estado = 'Pendiente', estudianteId, asignaturaId = null,
+    lugar = null, estado = 'Pendiente', asignaturaId = null,
   } = req.body;
 
   try {
     const nuevo = await Evento.create({
-      titulo, descripcion, tipo, fechaInicio, fechaFin, lugar, estado, estudianteId, asignaturaId,
+      titulo, descripcion, tipo, fechaInicio, fechaFin, lugar, estado,
+      estudianteId: req.estudiante.id, asignaturaId,
     });
     const creado = await Evento.findByPk(nuevo.id, { include: incluir });
     res.status(201).json(creado);
@@ -99,7 +104,7 @@ const actualizarEvento = async (req, res) => {
   } = req.body;
 
   try {
-    const evento = await Evento.findByPk(id);
+    const evento = await Evento.findOne({ where: alcance(req, { id }) });
     if (!evento) {
       return res.status(404).json({ error: 'Evento no encontrado' });
     }
@@ -129,7 +134,7 @@ const actualizarEvento = async (req, res) => {
       }
     });
 
-    const actualizado = await Evento.findByPk(id, { include: incluir });
+    const actualizado = await Evento.findOne({ where: alcance(req, { id }), include: incluir });
     res.json(actualizado);
   } catch (error) {
     console.error('Error al actualizar el evento:', error);
@@ -145,7 +150,7 @@ const eliminarEvento = async (req, res) => {
 
   const { id } = req.query;
   try {
-    const evento = await Evento.findByPk(id);
+    const evento = await Evento.findOne({ where: alcance(req, { id }) });
     if (!evento) {
       return res.status(404).json({ error: 'Evento no encontrado' });
     }

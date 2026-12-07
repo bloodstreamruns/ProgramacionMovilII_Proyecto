@@ -1,6 +1,6 @@
 const { Router } = require('express');
 const controladorMatriculas = require('../controladores/controladorMatriculas');
-const { body, query } = require('express-validator');
+const { body, query, validationResult } = require('express-validator');
 const { autorizar } = require('../configuracion/passport');
 const Matricula = require('../modelos/matricula');
 const Estudiante = require('../modelos/estudiante');
@@ -13,6 +13,49 @@ const validarExistencia = (Modelo, entidad) => async (value) => {
     throw new Error(`El ${entidad} indicado no existe`);
   }
   return true;
+};
+
+const autorizarCrearMatricula = async (req, res, next) => {
+  if (!validationResult(req).isEmpty()) {
+    return next();
+  }
+
+  if (req.user.rol === 'administrador') {
+    return next();
+  }
+
+  if (req.user.rol !== 'estudiante' || !req.estudiante) {
+    return res.status(403).json({ error: 'No tiene permisos para crear esta matrícula' });
+  }
+
+  if (Number(req.body.estudiante_id) !== req.estudiante.id) {
+    return res.status(403).json({ error: 'Solo puede crear matrículas para su propio perfil' });
+  }
+
+  if (req.body.estado && !['pendiente', 'encurso'].includes(req.body.estado)) {
+    return res.status(403).json({ error: 'Solo puede crear matrículas pendientes o en curso' });
+  }
+
+  try {
+    const asignatura = await Asignatura.findByPk(req.body.asignatura_id, {
+      attributes: ['id', 'estado', 'carreraId'],
+    });
+
+    if (
+      !asignatura
+      || !asignatura.estado
+      || asignatura.carreraId !== req.estudiante.carreraId
+    ) {
+      return res.status(403).json({
+        error: 'Solo puede matricularse en asignaturas activas de su carrera',
+      });
+    }
+
+    return next();
+  } catch (error) {
+    console.error('Error al autorizar la creación de la matrícula:', error);
+    return res.status(500).json({ error: 'No se pudo validar la matrícula' });
+  }
 };
 
 // Validaciones del cuerpo de la solicitud
@@ -34,8 +77,8 @@ const validacionesCuerpo = [
 
   body('estado')
     .optional()
-    .isIn(['pendiente', 'en curso', 'aprobada', 'reprobada'])
-    .withMessage('El estado debe ser pendiente, en curso, aprobada o reprobada'),
+    .isIn(['pendiente', 'encurso', 'aprobada', 'reprobada'])
+    .withMessage('El estado debe ser pendiente, encurso, aprobada o reprobada'),
 ];
 
 /**

@@ -1,13 +1,113 @@
 const { validationResult } = require('express-validator');
 const argon2 = require('argon2');
 const { randomInt } = require('crypto');
-const { Op } = require('sequelize');
 const db = require('../configuracion/db');
 const Usuario = require('../modelos/usuario');
 const Sesion = require('../modelos/sesion');
+const Estudiante = require('../modelos/estudiante');
+const Carrera = require('../modelos/carreras');
 const { getToken } = require('../configuracion/passport');
 const { hashToken, obtenerTokenDeRequest } = require('../utilerias/autenticacion');
 const { enviarCorreo } = require('../configuracion/correo');
+
+const listarCarrerasRegistro = async (req, res) => {
+  try {
+    const carreras = await Carrera.findAll({
+      where: { estado: true },
+      attributes: ['id', 'codigo', 'nombre', 'grado'],
+      order: [['nombre', 'ASC']],
+    });
+    return res.json(carreras);
+  } catch (error) {
+    console.error('Error al listar carreras para registro:', error);
+    return res.status(500).json({ error: 'Error interno al listar las carreras' });
+  }
+};
+
+const registrar = async (req, res) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    return res.status(400).json({ errors: errors.array() });
+  }
+
+  const {
+    correoElectronico,
+    contrasena,
+    identidad,
+    cuenta,
+    primerNombre,
+    segundoNombre = null,
+    primerApellido,
+    segundoApellido = null,
+    carreraNueva,
+  } = req.body;
+
+  const nombre = [
+    primerNombre,
+    segundoNombre,
+    primerApellido,
+    segundoApellido,
+  ].filter(Boolean).join(' ').trim();
+
+  if (nombre.length > 100) {
+    return res.status(400).json({ error: 'El nombre completo no puede superar 100 caracteres' });
+  }
+
+  try {
+    const registro = await db.transaction(async (transaction) => {
+      const carrera = await Carrera.create({
+        codigo: carreraNueva.codigo,
+        nombre: carreraNueva.nombre,
+        descripcion: carreraNueva.descripcion || null,
+        grado: carreraNueva.grado,
+      }, { transaction });
+
+      const usuario = await Usuario.create({
+        nombre,
+        correoElectronico,
+        contrasena,
+        rol: 'estudiante',
+      }, { transaction });
+
+      const estudiante = await Estudiante.create({
+        identidad,
+        cuenta,
+        primerNombre,
+        segundoNombre: segundoNombre || null,
+        primerApellido,
+        segundoApellido: segundoApellido || null,
+        correoElectronico,
+        carreraId: carrera.id,
+        usuarioId: usuario.id,
+      }, { transaction });
+
+      return { usuario, estudiante, carrera };
+    });
+
+    return res.status(201).json({
+      mensaje: 'Cuenta y perfil de estudiante creados correctamente',
+      usuario: registro.usuario,
+      estudiante: {
+        ...registro.estudiante.toJSON(),
+        carrera: {
+          id: registro.carrera.id,
+          codigo: registro.carrera.codigo,
+          nombre: registro.carrera.nombre,
+          grado: registro.carrera.grado,
+        },
+      },
+    });
+  } catch (error) {
+    if (error.name === 'SequelizeUniqueConstraintError') {
+      return res.status(409).json({
+        error: 'El correo, nombre, identidad, cuenta o carrera ya está registrado',
+        codigo: 'REGISTRO_DUPLICADO',
+      });
+    }
+    console.error('Error al registrar estudiante:', error);
+    return res.status(500).json({ error: 'Error interno al registrar la cuenta' });
+  }
+};
 
 // Iniciar sesión con correo/nombre y contraseña
 const iniciarSesion = async (req, res) => {
@@ -16,7 +116,7 @@ const iniciarSesion = async (req, res) => {
     return res.status(400).json({ errors: errors.array() });
   }
 
-  const { usuario: identificador, contrasena, pin } = req.body;
+  const { usuario: identificador, contrasena } = req.body;
 
   try {
     // Buscar usuario por correo electrónico o por nombre
@@ -57,16 +157,6 @@ const iniciarSesion = async (req, res) => {
       });
     }
 
-    const pinValido = usuarioEncontrado.pinAutenticacion
-      && await argon2.verify(usuarioEncontrado.pinAutenticacion, pin);
-
-    if (!pinValido) {
-      return res.status(401).json({
-        error: 'El PIN es incorrecto o ya fue utilizado. Solicite uno nuevo.',
-        codigo: 'PIN_INVALIDO_O_UTILIZADO',
-      });
-    }
-
     let estudiante = null;
     if (usuarioEncontrado.rol === 'estudiante') {
       estudiante = await Estudiante.findOne({
@@ -83,8 +173,6 @@ const iniciarSesion = async (req, res) => {
         });
       }
     }
-
-    usuarioEncontrado.pinAutenticacion = null;
 
     // Reiniciar intentos fallidos al tener éxito
     usuarioEncontrado.intentosFallidos = 0;
@@ -130,6 +218,7 @@ const iniciarSesion = async (req, res) => {
       mensaje: 'Inicio de sesión exitoso',
       token,
       usuario: payload,
+      estudiante,
     });
   } catch (error) {
     console.error('Error al iniciar sesión:', error);
@@ -188,6 +277,13 @@ const generarTokenPrueba = async (req, res) => {
 // Obtener perfil del usuario actualmente autenticado
 const obtenerPerfil = async (req, res) => {
   try {
+    const estudiante = req.user.rol === 'estudiante'
+      ? await Estudiante.findOne({
+        where: { usuarioId: req.user.id },
+        include: [{ model: Carrera, as: 'carrera', attributes: ['id', 'codigo', 'nombre', 'grado'] }],
+      })
+      : null;
+
     res.json({
       mensaje: 'Usuario autenticado correctamente con Passport',
       usuario: req.user,
@@ -199,119 +295,127 @@ const obtenerPerfil = async (req, res) => {
   }
 };
 
-// Enviar un PIN temporal al correo registrado del usuario
-const enviarPin = async (req, res) => {
+const solicitarRecuperacion = async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
+    console.warn('[Recuperación] Solicitud rechazada por datos inválidos.');
     return res.status(400).json({ errors: errors.array() });
   }
 
-  const { usuario: identificador } = req.body;
+  const { correoElectronico } = req.body;
+  const respuestaGenerica = {
+    mensaje: 'Si el correo está asociado a una cuenta activa, recibirá un código para restablecer su contraseña.',
+  };
+  console.info('[Recuperación] Solicitud de código recibida.');
 
   try {
-    const usuarioEncontrado = await Usuario.findOne({
-      where: identificador.includes('@')
-        ? { correoElectronico: identificador }
-        : { nombre: identificador },
-    });
+    const usuarioEncontrado = await Usuario.findOne({ where: { correoElectronico } });
 
     if (!usuarioEncontrado) {
-      return res.json({
-        mensaje: 'Si la cuenta existe y está activa, recibirá un PIN en su correo registrado.',
-      });
+      return res.json(respuestaGenerica);
     }
 
     if (usuarioEncontrado.estado === false || usuarioEncontrado.estado === 0) {
-      return res.json({
-        mensaje: 'Si la cuenta existe y está activa, recibirá un PIN en su correo registrado.',
-      });
+      return res.json(respuestaGenerica);
     }
 
-    // El PIN no vence por tiempo; es de un solo uso y solicitar otro lo reemplaza.
     const pinTemporal = randomInt(100000, 1000000).toString();
-    usuarioEncontrado.pinAutenticacion = await argon2.hash(pinTemporal);
+    const pinHasheado = await argon2.hash(pinTemporal);
+    const expiracion = new Date(Date.now() + 10 * 60 * 1000);
+    usuarioEncontrado.pinAutenticacion = pinHasheado;
+    usuarioEncontrado.pinAutenticacionExpira = expiracion;
     await usuarioEncontrado.save();
 
     try {
       await enviarCorreo(
         usuarioEncontrado.correoElectronico,
-        'PIN para autorizar el acceso a la API',
-        `Hola ${usuarioEncontrado.nombre},\n\nSu PIN de acceso es: ${pinTemporal}\n\nEste PIN se mantiene válido hasta que lo use o solicite uno nuevo. Si no solicitó este código, ignore este correo.`
+        'Código para restablecer tu contraseña',
+        `Hola ${usuarioEncontrado.nombre},\n\nTu código para restablecer la contraseña es: ${pinTemporal}\n\nEl código vence en 10 minutos y solo puede usarse una vez. Si no solicitaste este cambio, ignora este correo.`
       );
     } catch (error) {
-      usuarioEncontrado.pinAutenticacion = null;
       try {
-        await usuarioEncontrado.save();
+        await Usuario.update(
+          { pinAutenticacion: null, pinAutenticacionExpira: null },
+          { where: { id: usuarioEncontrado.id, pinAutenticacion: pinHasheado } }
+        );
       } catch (invalidacionError) {
-        console.error('No se pudo invalidar el PIN que no fue enviado:', invalidacionError);
+        console.error('[Recuperación] No se pudo invalidar el código no enviado:', invalidacionError.message);
       }
       throw error;
     }
 
-    return res.json({
-      mensaje: 'Si la cuenta existe y está activa, recibirá un PIN en su correo registrado.',
-    });
+    return res.json(respuestaGenerica);
   } catch (error) {
-    console.error('Error al enviar PIN:', error);
-    return res.status(500).json({ error: 'Error al enviar el PIN por correo electrónico' });
+    console.error('[Recuperación] No se pudo procesar la solicitud:', error.message);
+    return res.status(500).json({ error: 'No se pudo enviar el código de recuperación' });
   }
 };
 
-// Actualizar la contraseña del usuario autenticado
-const actualizarContrasena = async (req, res) => {
+const restablecerContrasena = async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
     return res.status(400).json({ errors: errors.array() });
   }
 
-  const { usuario: identificador, nuevaContrasena, pin } = req.body;
+  const { correoElectronico, nuevaContrasena, pin } = req.body;
 
   try {
-    // req.user proviene del middleware de autenticación (passport)
-    const usuarioEncontrado = await Usuario.findOne({
-      where: { login: identificador, correoElectronico: identificador },
+    const restablecida = await db.transaction(async (transaction) => {
+      const usuarioEncontrado = await Usuario.findOne({
+        where: { correoElectronico },
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+
+      if (
+        !usuarioEncontrado
+        || usuarioEncontrado.estado === false
+        || usuarioEncontrado.estado === 0
+        || !usuarioEncontrado.pinAutenticacion
+        || !usuarioEncontrado.pinAutenticacionExpira
+        || new Date(usuarioEncontrado.pinAutenticacionExpira).getTime() <= Date.now()
+      ) {
+        return false;
+      }
+
+      const pinValido = await argon2.verify(usuarioEncontrado.pinAutenticacion, pin);
+      if (!pinValido) return false;
+
+      usuarioEncontrado.contrasena = nuevaContrasena;
+      usuarioEncontrado.pinAutenticacion = null;
+      usuarioEncontrado.pinAutenticacionExpira = null;
+      usuarioEncontrado.intentosFallidos = 0;
+      await usuarioEncontrado.save({ transaction });
+
+      await Sesion.update(
+        { estado: 'revocada', fechaFin: new Date() },
+        { where: { usuarioId: usuarioEncontrado.id, estado: 'activa' }, transaction }
+      );
+
+      return true;
     });
 
-    if (!usuarioEncontrado) {
-      return res.status(404).json({
-        error: 'Usuario no encontrado',
-        codigo: 'USUARIO_NO_ENCONTRADO',
+    if (!restablecida) {
+      return res.status(401).json({
+        error: 'El código es incorrecto o venció. Solicita uno nuevo e inténtalo otra vez.',
+        codigo: 'CODIGO_RECUPERACION_INVALIDO',
       });
     }
 
-    // Verificar la contraseña actual con argon2
-    let pinValido = false;
-    try {
-      pinValido = await argon2.verify(usuarioEncontrado.pin, pin);
-    } catch (e) {
-      pinValido = usuarioEncontrado.pin === pin;
-    }
-
-    if (!pinValido) {
-      return res.status(400).json({
-        error: 'El PIN es incorrecto',
-        codigo: 'PIN_INCORRECTO',
-      });
-    }
-
-    // Actualizar con la nueva contraseña encriptada
-    usuarioEncontrado.contrasena = await argon2.hash(nuevaContrasena);
-    await usuarioEncontrado.save();
-
-    return res.json({
-      mensaje: 'Contraseña actualizada correctamente',
-    });
+    return res.json({ mensaje: 'Contraseña restablecida. Ya puedes iniciar sesión con tu nueva contraseña.' });
   } catch (error) {
-    console.error('Error al actualizar contraseña:', error);
-    return res.status(500).json({ error: 'Error al actualizar la contraseña' });
+    console.error('Error al restablecer contraseña:', error);
+    return res.status(500).json({ error: 'No se pudo restablecer la contraseña' });
   }
 };
 
 module.exports = {
+  listarCarrerasRegistro,
+  registrar,
   iniciarSesion,
   cerrarSesion,
   generarTokenPrueba,
   obtenerPerfil,
-  enviarPin,
-  actualizarContrasena,
+  solicitarRecuperacion,
+  restablecerContrasena,
 };

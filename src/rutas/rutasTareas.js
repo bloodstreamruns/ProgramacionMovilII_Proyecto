@@ -4,9 +4,11 @@
  const { exigirEstudiante } = require('../utilerias/estudianteAutenticado');
     const router = Router();
 
+const FORMATO_FECHA = { format: 'YYYY-MM-DD', strictMode: true };
+
  const validacionesTarea = [
      body('fechaEntrega').notEmpty().withMessage('El campo fechaEntrega es obligatorio')
-         .isISO8601().withMessage('El campo fechaEntrega debe ser una fecha válida'),
+         .isDate(FORMATO_FECHA).withMessage('El campo fechaEntrega debe ser una fecha válida'),
      body('prioridad').notEmpty().withMessage('El campo prioridad es obligatorio')
          .isIn(['Alta', 'Media', 'Baja']).withMessage('La prioridad debe ser Alta, Media o Baja'),
      body('descripcion').isString().withMessage('El campo descripcion debe ser texto')

@@ -2,53 +2,24 @@ const { Router } = require('express');
 const { body, query } = require('express-validator');
 const { rateLimit } = require('express-rate-limit');
 const controladorAutenticacion = require('../controladores/controladorAutenticacion');
-const Estudiante = require('../modelos/estudiante');
 const { autenticar } = require('../configuracion/passport');
 
 const router = Router();
 router.get('/carreras-registro', controladorAutenticacion.listarCarrerasRegistro);
 
-router.post(
-  '/registro',
-  body('nombre')
-    .trim()
-    .isLength({ min: 2, max: 100 })
-    .withMessage('El nombre debe tener entre 2 y 100 caracteres'),
-  body('correoElectronico')
-    .trim()
-    .isEmail()
-    .withMessage('El correo electrónico no es válido')
-    .normalizeEmail(),
-  body('contrasena')
-    .isLength({ min: 8, max: 100 })
-    .withMessage('La contraseña debe tener entre 8 y 100 caracteres'),
-  body('identidad')
-    .isLength({ min: 13, max: 13 })
-    .isNumeric()
-    .withMessage('La identidad debe tener exactamente 13 dígitos'),
-  body('cuenta')
-    .trim()
-    .isLength({ min: 1, max: 20 })
-    .withMessage('La cuenta debe tener entre 1 y 20 caracteres')
-    .custom(async (value) => {
-      if (await Estudiante.findOne({ where: { cuenta: value } })) {
-        throw new Error('La cuenta ya está registrada');
-      }
-      return true;
-    }),
-  body('primerNombre').trim().isLength({ min: 2, max: 50 }),
-  body('segundoNombre').optional({ nullable: true, checkFalsy: true }).trim().isLength({ min: 2, max: 50 }),
-  body('primerApellido').trim().isLength({ min: 2, max: 50 }),
-  body('segundoApellido').optional({ nullable: true, checkFalsy: true }).trim().isLength({ min: 2, max: 50 }),
-  body('carreraId').isInt({ min: 1 }).withMessage('Selecciona una carrera válida'),
-  controladorAutenticacion.registrarUsuario
-);
 const limitarSolicitudesPin = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 3,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { error: 'Se alcanzó el límite de solicitudes de PIN. Intente más tarde.' },
+  message: { error: 'Se alcanzó el límite de solicitudes de recuperación. Intente más tarde.' },
+});
+const limitarRestablecimientos = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Se alcanzó el límite de intentos de recuperación. Intente más tarde.' },
 });
 const limitarIniciosSesion = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -93,7 +64,7 @@ const limitarRegistros = rateLimit({
  */
 router.post(
   '/registro',
-  body('correoElectronico').isEmail().isLength({ max: 100 })
+  body('correoElectronico').isString().trim().isEmail().isLength({ max: 100 }).normalizeEmail()
     .withMessage('El correo debe ser válido y tener un máximo de 100 caracteres'),
   body('contrasena').isString().isLength({ min: 8, max: 128 })
     .withMessage('La contraseña debe tener entre 8 y 128 caracteres'),
@@ -103,11 +74,11 @@ router.post(
     .withMessage('La cuenta es obligatoria y debe tener un máximo de 20 caracteres'),
   body('primerNombre').isString().trim().notEmpty().isLength({ max: 50 })
     .withMessage('El primer nombre es obligatorio y debe tener un máximo de 50 caracteres'),
-  body('segundoNombre').optional({ nullable: true }).isString().isLength({ max: 50 })
+  body('segundoNombre').optional({ nullable: true }).isString().trim().isLength({ max: 50 })
     .withMessage('El segundo nombre debe tener un máximo de 50 caracteres'),
   body('primerApellido').isString().trim().notEmpty().isLength({ max: 50 })
     .withMessage('El primer apellido es obligatorio y debe tener un máximo de 50 caracteres'),
-  body('segundoApellido').optional({ nullable: true }).isString().isLength({ max: 50 })
+  body('segundoApellido').optional({ nullable: true }).isString().trim().isLength({ max: 50 })
     .withMessage('El segundo apellido debe tener un máximo de 50 caracteres'),
   body('carreraNueva').isObject()
     .withMessage('Los datos de la nueva carrera deben ser un objeto'),
@@ -134,7 +105,7 @@ router.post(
  * @swagger
  * /api/autenticacion/iniciarsesion:
  *   post:
- *     summary: 2. Iniciar sesión con el PIN y obtener un token JWT
+ *     summary: Iniciar sesión con correo y contraseña
  *     tags: [Autenticación]
  *     security: []
  *     requestBody:
@@ -153,7 +124,7 @@ router.post(
  *       400:
  *         description: Error en la solicitud (validación fallida)
  *       401:
- *         description: Credenciales incorrectas, PIN incorrecto o PIN ya utilizado
+ *         description: Credenciales incorrectas
  *       429:
  *         description: Demasiados intentos de inicio de sesión
  */
@@ -168,22 +139,15 @@ router.post(
     .withMessage('La contraseña debe ser texto')
     .notEmpty()
     .withMessage('La contraseña es obligatoria'),
-  body('pin')
-    .isString()
-    .withMessage('El PIN debe ser texto')
-    .isLength({ min: 6, max: 6 })
-    .withMessage('El PIN debe tener exactamente 6 dígitos')
-    .isNumeric()
-    .withMessage('El PIN debe contener solo números'),
   limitarIniciosSesion,
   controladorAutenticacion.iniciarSesion
 );
 
 /**
  * @swagger
- * /api/autenticacion/solicitarpin:
+ * /api/autenticacion/solicitar-recuperacion:
  *   post:
- *     summary: 1. Solicitar por correo un PIN para autorizar el acceso a la API
+ *     summary: Solicitar un código para restablecer la contraseña
  *     tags: [Autenticación]
  *     security: []
  *     requestBody:
@@ -191,27 +155,81 @@ router.post(
  *       content:
  *         application/json:
  *           schema:
- *             $ref: '#/components/schemas/SolicitudPinEntrada'
+ *             type: object
+ *             required: [correoElectronico]
+ *             properties:
+ *               correoElectronico:
+ *                 type: string
+ *                 format: email
  *     responses:
  *       200:
- *         description: Instrucción genérica para proteger la existencia de las cuentas
+ *         description: Respuesta genérica para proteger la existencia de las cuentas
  *       400:
- *         description: Usuario o correo no proporcionado
+ *         description: Correo inválido
  *       429:
- *         description: Demasiadas solicitudes de PIN
+ *         description: Demasiadas solicitudes de recuperación
  *       500:
  *         description: No se pudo enviar el correo
  */
 router.post(
-  '/solicitarpin',
-  body('usuario')
+  '/solicitar-recuperacion',
+  body('correoElectronico')
     .isString()
-    .withMessage('El correo o nombre de usuario debe ser texto')
+    .withMessage('El correo debe ser texto')
     .trim()
-    .notEmpty()
-    .withMessage('El correo o nombre de usuario es obligatorio'),
+    .isEmail()
+    .withMessage('Ingresa un correo electrónico válido')
+    .normalizeEmail(),
   limitarSolicitudesPin,
-  controladorAutenticacion.enviarPin
+  controladorAutenticacion.solicitarRecuperacion
+);
+
+/**
+ * @swagger
+ * /api/autenticacion/restablecer-contrasena:
+ *   post:
+ *     summary: Verificar el PIN recibido y establecer una contraseña nueva
+ *     tags: [Autenticación]
+ *     security: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [correoElectronico, pin, nuevaContrasena]
+ *             properties:
+ *               correoElectronico:
+ *                 type: string
+ *                 format: email
+ *               pin:
+ *                 type: string
+ *                 pattern: '^\\d{6}$'
+ *               nuevaContrasena:
+ *                 type: string
+ *                 format: password
+ *                 minLength: 8
+ *                 maxLength: 128
+ *     responses:
+ *       200:
+ *         description: Contraseña restablecida
+ *       400:
+ *         description: Datos inválidos
+ *       401:
+ *         description: Código incorrecto o vencido
+ *       429:
+ *         description: Demasiados intentos
+ */
+router.post(
+  '/restablecer-contrasena',
+  body('correoElectronico').isString().trim().isEmail().normalizeEmail()
+    .withMessage('Ingresa un correo electrónico válido'),
+  body('pin').isString().matches(/^\d{6}$/)
+    .withMessage('El PIN debe tener exactamente seis dígitos'),
+  body('nuevaContrasena').isString().isLength({ min: 8, max: 128 })
+    .withMessage('La contraseña debe tener entre 8 y 128 caracteres'),
+  limitarRestablecimientos,
+  controladorAutenticacion.restablecerContrasena
 );
 
 /**
@@ -340,7 +358,6 @@ router.post('/cerrarsesion',
  *       required:
  *         - usuario
  *         - contrasena
- *         - pin
  *       properties:
  *         usuario:
  *           type: string
@@ -350,18 +367,6 @@ router.post('/cerrarsesion',
  *           type: string
  *           format: password
  *           example: MiContrasena123
- *         pin:
- *           type: string
- *           description: PIN de 6 dígitos recibido por correo; válido hasta su uso o hasta solicitar otro
- *           example: "123456"
- *     SolicitudPinEntrada:
- *       type: object
- *       required: [usuario]
- *       properties:
- *         usuario:
- *           type: string
- *           description: Correo registrado o nombre de usuario
- *           example: usuario@correo.com
  *     SesionRespuesta:
  *       type: object
  *       properties:

@@ -21,7 +21,6 @@ const transporter = nodeMailer.createTransport({
 });
 
 const enviarCorreo = async (destinatario, asunto, mensaje) => {
-  
   try {
     const mailOptions = {
       from: USUARIO_CORREO,
@@ -31,9 +30,14 @@ const enviarCorreo = async (destinatario, asunto, mensaje) => {
     };
 
     await transporter.sendMail(mailOptions);
-    console.log('Correo enviado exitosamente a:', destinatario);
+    console.info('[Correo] El servidor SMTP aceptó el mensaje para entrega.');
   } catch (error) {
-    console.error('Error al enviar el correo:', error);
+    console.error('[Correo] Falló el envío por SMTP:', {
+      codigo: error.code,
+      codigoRespuesta: error.responseCode,
+      comando: error.command,
+      mensaje: error.message,
+    });
     throw error;
   }
 };

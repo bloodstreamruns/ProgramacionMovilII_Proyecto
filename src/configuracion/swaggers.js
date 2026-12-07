@@ -8,7 +8,7 @@ const options = {
     info: {
       title: 'API de Programación Móvil II',
       version: '1.0.0',
-      description: 'Documentación de la API del proyecto.\n\nFlujo de uso: solicita un PIN por correo, inicia sesión con usuario, contraseña y PIN, copia el token JWT real de la respuesta en Authorize y luego utiliza las rutas protegidas. Swagger puede aceptar cualquier texto en Authorize, pero el servidor rechaza valores que no sean un JWT emitido y una sesión activa. Al terminar, cierra la sesión.'
+      description: 'Documentación de la API del proyecto.\n\nInicia sesión con correo y contraseña. Si olvidaste tu contraseña, solicita un código temporal por correo y úsalo para establecer una nueva contraseña. Copia el token JWT de inicio de sesión en Authorize para usar las rutas protegidas y cierra la sesión al terminar.'
     },
     servers: [
       {
@@ -40,7 +40,8 @@ const swaggerSpec = swaggerJsDoc(options);
 
 module.exports = (app) => {
   const ordenAutenticacion = [
-    '/api/autenticacion/solicitarpin',
+    '/api/autenticacion/solicitar-recuperacion',
+    '/api/autenticacion/restablecer-contrasena',
     '/api/autenticacion/iniciarsesion',
     '/api/autenticacion/perfil',
     '/api/autenticacion/cerrarsesion',

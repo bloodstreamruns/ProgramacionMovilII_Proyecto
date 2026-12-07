@@ -4,6 +4,8 @@
 
 El registro `POST /api/autenticacion/registro` recibe los datos de la carrera ingresados en la app y crea carrera, usuario y estudiante en una sola transacción. No necesita consultar carreras antes del registro.
 
+El inicio de sesión usa únicamente correo y contraseña. Para recuperar una contraseña, usa `POST /api/autenticacion/solicitar-recuperacion` y luego `POST /api/autenticacion/restablecer-contrasena` con el código recibido y la nueva contraseña. El código expira a los 10 minutos, es de un solo uso y restablecer la contraseña revoca las sesiones activas. En bases existentes, ejecuta `npm run migrar:recuperacion-contrasena` una vez para asegurar las columnas de PIN y vencimiento.
+
 El servidor permite CORS para `localhost` y `127.0.0.1` en cualquier puerto de desarrollo. Para otro origen, define `CORS_ORIGINS` con los orígenes permitidos separados por comas y reinicia el backend. En un teléfono físico, configura `EXPO_PUBLIC_API_URL` en la app con la dirección IP local del equipo que ejecuta la API, por ejemplo `http://192.168.1.20:3001/api`.
 
 ## Datos por estudiante y perfil
